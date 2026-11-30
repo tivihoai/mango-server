@@ -15,7 +15,7 @@ installers yourself, see [`BUILD.md`](BUILD.md).
 
 ## 1. Install Mango Server
 
-1. Copy `MangoServer-Setup-1.2.1.exe` to the server machine and
+1. Copy `MangoServer-Setup-1.2.2.exe` to the server machine and
    double-click it. Approve the administrator prompt.
 2. Enter:
    - **Port** — default `8443`.
@@ -37,12 +37,12 @@ installers yourself, see [`BUILD.md`](BUILD.md).
    replaces the password while keeping enrolled machines and tokens.
 5. Open `http://127.0.0.1:8443/dashboard` on the server machine and log
    in with the admin password. `http://127.0.0.1:8443/health` should
-   return `{"status":"ok","version":"1.2.1"}`.
+   return `{"status":"ok","version":"1.2.2"}`.
 
 ### Silent install
 
 ```bat
-MangoServer-Setup-1.2.1.exe /SILENT /PORT:8443 /DATADIR:C:\MangoMCPServer\data /ADMINPASSWORD:<your-admin-password>
+MangoServer-Setup-1.2.2.exe /SILENT /PORT:8443 /DATADIR:C:\MangoMCPServer\data /ADMINPASSWORD:<your-admin-password>
 ```
 
 Omit `/ADMINPASSWORD:` to get a random generated password (shown in the
@@ -66,19 +66,19 @@ a reverse proxy with TLS, not directly on a public IP.
 
 - Dashboard: `http://127.0.0.1:8443/dashboard` (or your public URL).
 - Health: `http://127.0.0.1:8443/health` →
-  `{"status":"ok","version":"1.2.1"}`.
+  `{"status":"ok","version":"1.2.2"}`.
 - After a reboot the server must come back by itself (Scheduled Task
   `MangoServer`, SYSTEM, "At startup"). No login is needed.
 
 ## 2. Install Mango Client on each Windows machine
 
 There are two installer variants. Both install the same client
-(`2.1.9`); they differ only in how the server address is set.
+(`2.2.1`); they differ only in how the server address is set.
 
 | Variant | File | Server address |
 |---|---|---|
-| Standard | `MangoClient-Setup-2.1.9.exe` | Baked in at build time (the operator's own server). Zero input: just install. |
-| Custom Host | `MangoClient-Setup-2.1.9-CustomHost.exe` | You enter the server host and port at install time. Use this for any server other than the one the standard build was made for. |
+| Standard | `MangoClient-Setup-2.2.1.exe` | Baked in at build time (the operator's own server). Zero input: just install. |
+| Custom Host | `MangoClient-Setup-2.2.1-CustomHost.exe` | You enter the server host and port at install time. Use this for any server other than the one the standard build was made for. |
 
 1. Copy the installer to the machine and double-click it. Approve the
    administrator prompt.
@@ -104,7 +104,7 @@ There are two installer variants. Both install the same client
 ### Verify a client
 
 - On the dashboard the machine shows **online** with client version
-  `2.1.9` and 101 tools.
+  `2.2.1` and 62 tools enabled by default (101 tools in the engine).
 - The client log is at `C:\MangoClient\client.log`; the install log is
   at `%TEMP%\MangoClient-install.log` (`C:\Windows\Temp\` for SYSTEM
   installs).

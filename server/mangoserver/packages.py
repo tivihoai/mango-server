@@ -1,16 +1,105 @@
-"""Kho gói nâng cấp Client của Mango Server 1.1 (§4.1).
+"""Kho gói nâng cấp Client của Mango Server 1.1 (§4.1), ký số từ 1.2.2.
 
 Thư mục `data/packages/` chứa file zip gói client. Metadata trong
 `data/packages.json` (JsonStore, key "packages"):
   {version: {version, filename, sha256, size, requires_restart,
-             created_at, note}}
+             created_at, note, signature}}
 
-`version` là chuỗi semver (vd "1.1.0"); so sánh bản bằng
-`compare_versions(a, b)` (tách theo dấu ".", so từng số nguyên; bản
-không parse được coi như 0).
+Chữ ký (1.2.2): gói zip được ký bằng Ed25519 (thư viện `cryptography`,
+xem requirements-server.txt) lúc upload. Client verify chữ ký bằng
+khóa công khai lấy từ server (lần đầu: TOFU — tin khóa lấy qua HTTPS
+lần đầu, rồi pin lại; lần sau phải khớp khóa đã pin) TRƯỚC khi áp
+dụng gói. Chữ ký ký trên: sha256(zip) + version, để không gắn chữ ký
+của bản này cho bản khác.
+
+Khóa ký: file `data/signing_key.pem` (khóa riêng, chỉ server đọc được).
+Nếu chưa có, tự tạo lần đầu khi server cần ký. KHÔNG commit file này
+lên git; mất khóa riêng = phải tạo khóa mới và client pin lại từ đầu.
+
+Giới hạn: TOFU không chống được MITM ngay lần đầu (phải qua HTTPS và
+tin CA); Ed25519 chỉ chứng minh gói do server ký, không chứng minh
+nội dung gói an toàn — admin vẫn phải kiểm tra zip trước khi upload.
 """
+import base64
+import hashlib
 import os
 from pathlib import Path
+
+
+def signed_payload(version: str, sha256_hex: str) -> bytes:
+    """Dữ liệu được ký: version + sha256 của zip (không ký riêng hash
+    để chữ ký không gắn được cho bản khác)."""
+    return f"mango-package-v1:{version}:{sha256_hex}".encode("utf-8")
+
+
+class PackageSigner:
+    """Ký/verify gói nâng cấp bằng Ed25519 (thư viện `cryptography`).
+
+    Khóa riêng lưu ở `key_path` (PEM, tự tạo nếu chưa có). Khóa công
+    khai (PEM) trả qua `public_key_pem()` để dashboard/client lấy."""
+
+    def __init__(self, key_path):
+        self.key_path = Path(key_path)
+        self._private_key = None
+
+    def _load_or_create(self):
+        if self._private_key is not None:
+            return self._private_key
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ed25519
+        if self.key_path.exists():
+            data = self.key_path.read_bytes()
+            self._private_key = serialization.load_pem_private_key(data, password=None)
+        else:
+            self._private_key = ed25519.Ed25519PrivateKey.generate()
+            self.key_path.parent.mkdir(parents=True, exist_ok=True)
+            pem = self._private_key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption())
+            self.key_path.write_bytes(pem)
+            try:
+                os.chmod(self.key_path, 0o600)
+            except OSError:
+                pass
+        return self._private_key
+
+    def public_key_pem(self) -> str:
+        """Khóa công khai dạng PEM (đưa lên dashboard/API cho client lấy)."""
+        from cryptography.hazmat.primitives import serialization
+        key = self._load_or_create()
+        return key.public_key().public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo).decode("ascii")
+
+    def sign(self, version: str, sha256_hex: str) -> str:
+        """Ký gói: trả chữ ký base64."""
+        key = self._load_or_create()
+        sig = key.sign(signed_payload(version, sha256_hex))
+        return base64.b64encode(sig).decode("ascii")
+
+    @staticmethod
+    def verify(public_key_pem: str, version: str, sha256_hex: str,
+               signature_b64: str) -> bool:
+        """Kiểm tra chữ ký (dùng phía client hoặc test)."""
+        try:
+            from cryptography.hazmat.primitives import serialization
+            from cryptography.exceptions import InvalidSignature
+            key = serialization.load_pem_public_key(
+                public_key_pem.encode("ascii"))
+            key.verify(base64.b64decode(signature_b64),
+                       signed_payload(version, sha256_hex))
+            return True
+        except Exception:
+            return False
+
+    @staticmethod
+    def sha256_of_file(path) -> str:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                h.update(chunk)
+        return h.hexdigest()
 
 
 def compare_versions(a: str, b: str) -> int:

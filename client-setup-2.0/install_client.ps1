@@ -1,10 +1,11 @@
-﻿# Cai dat Mango Client 2.2.0 len may con Windows.
+﻿# Cai dat Mango Client 2.2.1 len may con Windows.
 # Chay sau khi MangoClient-Setup.exe giai nen goi (hoac chay truc tiep):
 #   powershell -ExecutionPolicy Bypass -File .\install_client.ps1 `
 #     -MangoMCPDir "<thu muc goi MangoMCP Full da giai nen>" `
 #     -ClientSrc "<thu muc code client 2.1.1>" `
 #     -GuiUser "<tai khoan dung de dieu khien giao dien>" `
 #     -GuiPassword "<mat khau cua tai khoan do>"
+#     -EnrollToken "<ma dang ky 1 lan lay tren dashboard>"
 # Yeu cau quyen Admin.
 #
 # 2.1.2 (16/11/2026): doi ten mien Server (moi); updater tu chay lai qua
@@ -16,6 +17,10 @@
 # 2.1.9: bo host mac dinh trong script — khong truyen -ServerHost thi giu
 #  host trong server-client.json cu (neu co), neu khong co thi BAO LOI RO
 #  RANG, khong fallback ve host mac dinh nao nua.
+# 2.2.1 (01/12/2026): enroll bang ma dang ky 1 lan (Server 1.2.2 da xoa
+#  enroll bang URL); scope mac dinh 62 tool, khong tu them
+#  config_set_user_password nua; siet ACL thu muc cai dat (chi SYSTEM +
+#  Administrators).
 # 2.1.1 khac 2.1.0 (3 sua, 16/11/2026):
 #  - (BUG 1) Ten tai khoan khong con bi luu kem dau nhay: C# truyen bang dau "
 #    (command-line Windows chi hieu dau "), .ps1 nay cat them dau ' / " thua.
@@ -46,10 +51,10 @@
 #  5. Tao/cap nhat C:\MangoClient\server-client.json (server_host /
 #     server_port / use_tls / machine_name tu dong + tai khoan da luu +
 #     desktop_binary tro toi C:\MangoClient\bin\agent-desktop.exe).
-#     KHONG ghi machine_id/secret - client 2.1.1 tu enroll bang URL se ghi.
+#     KHONG ghi machine_id/secret - client tu enroll bang ma dang ky (tham so -EnrollToken) se ghi.
 #  6. Dang ky Scheduled Task MangoClient (chay luc Windows khoi dong bang
 #     SYSTEM, an, pythonw.exe, ghi client.log).
-#  7. Chay client lan dau (client tu enroll bang URL, hien pending tren
+#  7. Chay client lan dau (client enroll bang ma dang ky, hien pending tren
 #     dashboard).
 #  8. Dang ky Mango Client trong Windows Uninstall.
 #
@@ -62,6 +67,7 @@ param(
     [string]$InstallDir = "C:\MangoClient",
     [string]$GuiUser = "",
     [string]$GuiPassword = "",
+    [string]$EnrollToken = "",
     [string]$ServerHost = "",
     [int]$ServerPort = 0
 )
@@ -148,7 +154,7 @@ try { $uri = [System.Uri]$ServerUrl.Trim() } catch { Fail "Dia chi Server khong 
 $serverHost = $uri.Host
 $useTls = ($uri.Scheme -eq "https")
 if ($uri.IsDefaultPort) { $serverPort = if ($useTls) { 8443 } else { 80 } } else { $serverPort = $uri.Port }
-Write-Host "Mango Client 2.2.0 - cai dat cho may '$MachineName', Server $serverHost`:$serverPort (TLS: $useTls)"
+Write-Host "Mango Client 2.2.1 - cai dat cho may '$MachineName', Server $serverHost`:$serverPort (TLS: $useTls)"
 if ($GuiUser) { Write-Host "Tai khoan dieu khien giao dien se luu: $GuiUser (mat khau KHONG hien o day)" }
 
 $clientJsonPath = "$InstallDir\server-client.json"
@@ -379,12 +385,14 @@ $cfg | Add-Member -NotePropertyName "server_host" -NotePropertyValue $serverHost
 $cfg | Add-Member -NotePropertyName "server_port" -NotePropertyValue $serverPort -Force
 $cfg | Add-Member -NotePropertyName "use_tls" -NotePropertyValue $useTls -Force
 $cfg | Add-Member -NotePropertyName "machine_name" -NotePropertyValue $MachineName -Force
-# 2.1.1: them tool moi config_set_user_password vao scope neu chua co
-# (nang cap tu 2.0.0 giu scope cu 100 tool se thieu tool nay).
-$tools = @()
-if ($cfg.server_allowed_tools) { $tools = @($cfg.server_allowed_tools) }
-if ($tools -notcontains "config_set_user_password") { $tools += "config_set_user_password" }
-$cfg | Add-Member -NotePropertyName "server_allowed_tools" -NotePropertyValue $tools -Force
+# 2.2.1: ma dang ky 1 lan (neu nguoi cai co nhap) â€” chi ghi khi may chua
+# enroll (chua co machine_id); client dung 1 lan roi tu xoa khoi file.
+if ($EnrollToken -and -not $cfg.machine_id) {
+    $cfg | Add-Member -NotePropertyName "enrollment_token" -NotePropertyValue $EnrollToken -Force
+}
+# 2.2.1: KHONG tu them tool admin nao vao scope nua (scope mac dinh chi
+# 62 tool; config_set_user_password / powershell / registry_set chi bat
+# tay khi that su can). Giu nguyen server_allowed_tools trong file.
 # 2.1.1: luu tai khoan/mat khau dieu khien giao dien (neu co nhap luc cai).
 # Chi luu khi co ca user + password (LogonUser can mat khau that). Neu
 # khong nhap thi giu danh sach users cu (neu co), canh bao neu rong.
@@ -456,8 +464,19 @@ Register-ScheduledTask -TaskName "MangoClient" -Action $action -Trigger $trigger
     -Principal $principal -Settings $settings -Force | Out-Null
 Ok "Da dang ky Task MangoClient (chay luc Windows khoi dong bang SYSTEM, an, pythonw.exe; tu chay lai toi da 3 lan neu crash)."
 
+# ---------- 6b. Siet ACL thu muc cai dat (2.2.1) ----------
+# server-client.json chua secret ma hoa DPAPI + mat khau Windows â€” chi
+# SYSTEM (client chay) + Administrators duoc doc. /T ap dung cho ca file
+# da co san (nang cap tai cho). Chi canh bao neu that bai, khong dung cai.
+try {
+    $aclOut = & icacls $InstallDir /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" /T 2>&1
+    if ($LASTEXITCODE -ne 0) { Warn "Khong siet duoc ACL $InstallDir ($aclOut) - kiem tra tay." } else { Ok "Da siet ACL $InstallDir (chi SYSTEM + Administrators)." }
+} catch {
+    Warn "Khong siet duoc ACL $InstallDir ($_) - kiem tra tay."
+}
+
 # ---------- 7. Chay client lan dau ----------
-Step "7/8 - Chay client lan dau (tu enroll bang URL)"
+Step "7/8 - Chay client lan dau (enroll bang ma dang ky)"
 Write-Host "Dang chay client bang Task MangoClient (ghi log vao $InstallDir\client.log)..."
 Start-ScheduledTask -TaskName "MangoClient"
 Start-Sleep -Seconds 12
@@ -467,8 +486,8 @@ if (Test-Path $logPath) {
     Get-Content $logPath -Tail 20 | ForEach-Object { Write-Host "  $_" }
     Write-Host "--- het log ---"
     $logText = (Get-Content $logPath -Raw)
-    if ($logText -match "Enroll that bai") {
-        Warn "Enroll that bai - kiem tra may con co toi duoc $ServerUrl khong (mang / Cloudflare Tunnel tren Server), roi chay lai Task MangoClient."
+    if ($logText -match "Enroll that bai|khong co ma dang ky") {
+        Warn "Enroll that bai - kiem tra may con co toi duoc $ServerUrl khong (mang / Cloudflare Tunnel tren Server) va da nhap Ma dang ky luc cai chua, roi chay lai Task MangoClient."
     } else {
         Ok "Client dang chay. Vao dashboard cua Server kiem tra may '$MachineName' o trang thai cho duyet, roi nho Quan tri vien duyet."
     }
@@ -478,7 +497,7 @@ if (Test-Path $logPath) {
 
 # ---------- 8. Dang ky Uninstall (hien trong Windows Uninstall) ----------
 Step "8/8 - Dang ky Mango Client trong Windows Uninstall"
-$clientVersion = "2.2.0"
+$clientVersion = "2.2.1"
 $initPy = "$InstallDir\mangoclient\__init__.py"
 if (Test-Path $initPy) {
     $m = Select-String -Path $initPy -Pattern 'VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
@@ -515,7 +534,7 @@ foreach ($base in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
 if (-not $regOK) { Warn "Khong dang ky duoc Uninstall - app se khong hien trong Windows Uninstall." }
 
 Write-Host ""
-Write-Host "=== XONG! Mango Client 2.2.0 da cai tren may nay ==="
+Write-Host "=== XONG! Mango Client 2.2.1 da cai tren may nay ==="
 Write-Host "Server        : $ServerUrl"
 Write-Host "Ten may       : $MachineName"
 Write-Host "Client        : $InstallDir"

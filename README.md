@@ -12,10 +12,11 @@ the machine can be controlled from the dashboard or from any MCP-compatible
 AI (Claude Desktop, Gemini CLI, ChatGPT, …) through the server's MCP
 endpoint.
 
-- **Server:** Mango Server `1.2.1` — pure Python (Starlette / uvicorn /
+- **Server:** Mango Server `1.2.2` — pure Python (Starlette / uvicorn /
   websockets / MCP).
-- **Client:** Mango Client `2.2.0` — Windows, runs as SYSTEM at startup,
-  101 tools, self-updates from the server.
+- **Client:** Mango Client `2.2.1` — Windows, runs as SYSTEM at startup,
+  101 tools in the engine (62 enabled by default), self-updates from
+  the server.
 
 > **Status:** this project is used in production on a small home setup
 > (one server, a handful of Windows machines). Windows is the tested
@@ -40,7 +41,7 @@ Web browser ── dashboard (admin password) ───────────�
                     ┌───────────────────┐         ┌───────────────────┐         ┌───────────────────┐
                     │ Mango Client      │         │ Mango Client      │         │ Mango Client      │
                     │ Windows machine 1 │         │ Windows machine 2 │         │ Windows machine 3 │
-                    │ 101 tools         │         │ 101 tools         │         │ 101 tools         │
+                    │ 62 tools by default │       │ 62 tools by default │       │ 62 tools by default │
                     └───────────────────┘         └───────────────────┘         └───────────────────┘
 ```
 
@@ -58,10 +59,12 @@ when the server comes back, the machine reconnects by itself.
 
 - **Standard MCP endpoint** — the server *is* an MCP server
   (Streamable HTTP, JSON-RPC 2.0, protocol `2025-06-18`). One connection
-  gives an AI exactly 5 tools:
-  `machine_list`, `machine_status`, `machine_call`, `machine_restart`,
-  `machine_upgrade`. `machine_call` is the universal remote: it runs any
-  of a machine's ~101 tools and returns the result.
+  gives an AI exactly 4 tools:
+  `machine_list`, `machine_status`, `machine_call`, `machine_restart`.
+  `machine_call` is the universal remote: it runs any of a machine's
+  enabled tools and returns the result. `machine_upgrade` is NOT on
+  MCP (since 1.2.2): pushing a client upgrade is dashboard-only and
+  needs an admin to confirm by hand.
 - **Web dashboard** — dark theme, live overview cards (total / online /
   offline / SSH / RDP / last scan), a machine table with real CPU, RAM,
   GPU and disk figures, search and filters, auto-refresh every 10 s, and
@@ -74,6 +77,10 @@ when the server comes back, the machine reconnects by itself.
   controllable until an administrator approves it on the dashboard.
 - **Enrollment codes** — one-time codes (about 24 h) that let a new
   machine register itself. No shared password is ever sent to a machine.
+  Enrollment codes are the ONLY way to register a machine (since 1.2.2
+  the old no-code URL enrollment is gone). At most 20 machines can wait
+  for approval at once, and the dashboard warns when two machines share
+  a name.
 - **Agent tokens** — create one token per AI / integration. Each token
   has its own machine list (`["*"]` or specific machines) and its own
   tool groups (`read`, `control`, `files`, `admin`). A token is shown
@@ -81,13 +88,20 @@ when the server comes back, the machine reconnects by itself.
   any time to cut that AI off without touching the others.
 - **Remote upgrade & restart** — upload a client package (`.zip`) on the
   dashboard, set it as the target version for a machine, and the client
-  downloads it, verifies the SHA-256, installs it and restarts itself.
-  `machine_restart` reboots a machine remotely. Both need the `admin`
-  tool group, and neither asks the machine's user for confirmation —
-  the server is the authority.
+  downloads it, verifies the SHA-256 **and the Ed25519 signature**
+  (the server signs every uploaded package; the client pins the
+  server's public key on first contact), installs it and restarts
+  itself. Pushing an upgrade needs an admin to confirm by hand on the
+  dashboard. `machine_restart` reboots a machine remotely. Neither asks
+  the machine's user for confirmation — the server is the authority.
 - **Per-machine tool scope** — each machine has its own allowed-tool
   list. A call is allowed only if *both* the agent token's groups *and*
-  the machine's own scope allow it.
+  the machine's own scope allow it. New machines start with a narrow
+  default scope (62 tools: read-only tools plus basic mouse / keyboard /
+  window control). PowerShell, `run_command`, registry, user management,
+  file writes and other admin tools are NOT enabled by default — the
+  machine owner enables them by hand (edit `server-client.json` or set
+  the scope on the dashboard) when they are really needed.
 - **Audit log** — every call is logged with metadata only (who, which
   machine, which tool, when). File contents, passwords and secrets are
   never logged.
@@ -97,11 +111,13 @@ when the server comes back, the machine reconnects by itself.
 - **Runs as SYSTEM at Windows startup** — a Scheduled Task starts it
   before anyone logs in. Command, PowerShell, file and admin tools work
   with no one logged in.
-- **101 tools** — command / PowerShell, files, system info, processes,
-  registry, users, screenshots, and full screen / mouse / keyboard /
-  desktop control through a GUI agent that runs in the logged-in user's
-  session (or, if nobody is logged in, through the account saved at
-  install time).
+- **101 tools in the engine** — command / PowerShell, files, system
+  info, processes, registry, users, screenshots, and full screen /
+  mouse / keyboard / desktop control through a GUI agent that runs in
+  the logged-in user's session (or, if nobody is logged in, through the
+  account saved at install time). Only 62 of them are enabled by
+  default (see "Per-machine tool scope" above); the rest need to be
+  enabled by hand.
 - **Self-update** — from version 2.1.1 on, the client updates itself from
   the server and restarts automatically. No prompt on the machine.
 - **Remote password update** — the account saved at install time can
@@ -116,7 +132,7 @@ when the server comes back, the machine reconnects by itself.
 You need one machine for the server (Windows, always on) and one or more
 Windows machines as clients. Full steps: [`INSTALL.md`](INSTALL.md).
 
-1. **Install Mango Server** — run `MangoServer-Setup-1.2.1.exe` on the
+1. **Install Mango Server** — run `MangoServer-Setup-1.2.2.exe` on the
    server machine (double-click, approve the admin prompt). Enter the
    port (default `8443`), the data directory, and an admin password.
    **Save the admin password and the agent token shown at the end** —
@@ -128,8 +144,8 @@ Windows machines as clients. Full steps: [`INSTALL.md`](INSTALL.md).
    `http://127.0.0.1:8443`). Do not expose the bare port to the internet
    without authentication in front of it.
 3. **Install Mango Client on each Windows machine** — run
-   `MangoClient-Setup-2.1.9.exe` (standard: it is pre-configured for
-   your server) or `MangoClient-Setup-2.1.9-CustomHost.exe` (you enter
+   `MangoClient-Setup-2.2.1.exe` (standard: it is pre-configured for
+   your server) or `MangoClient-Setup-2.2.1-CustomHost.exe` (you enter
    the server host and port at install time). Enter the Windows account
    and password the client should use for screen/keyboard work, then
    click Install.
@@ -149,7 +165,7 @@ Windows machines as clients. Full steps: [`INSTALL.md`](INSTALL.md).
    }
    ```
 
-   The AI will see the 5 `machine_*` tools. Call `machine_list` to see
+   The AI will see the 4 `machine_*` tools. Call `machine_list` to see
    your machines and their tools.
 
 ## Repository structure
@@ -163,7 +179,7 @@ mango-server/
 ├── LICENSE                    MIT (proposed — see below)
 ├── .gitignore
 ├── requirements-server.txt    Python dependencies of the server
-├── server/                    Mango Server 1.2.1 (pure Python)
+├── server/                    Mango Server 1.2.2 (pure Python)
 │   ├── mangoserver/           app, auth, dashboard, hub, MCP endpoint,
 │   │   ├── static/            logo, favicon, icons
 │   │   └── ...                monitor, packages, registry, security
@@ -171,7 +187,7 @@ mango-server/
 │   ├── init_server.py         Manual first-time setup helper
 │   └── start_server.bat       Windows start script
 ├── client-2.0/
-│   └── client/                Mango Client 2.2.0 (Python)
+│   └── client/                Mango Client 2.2.1 (Python)
 │       ├── mangoclient/       config, agent link, updater
 │       ├── mangoengine/       the 101 tools (core, desktop, lock, ...)
 │       ├── gui_agent.py       GUI agent (user session)
@@ -180,7 +196,7 @@ mango-server/
 ├── client-setup-2.0/          Mango Client installer (C# GUI + PowerShell)
 │   ├── MangoClientSetup.cs    Standard + CustomHost variants
 │   └── INVESTIGATION-215-217.md  Post-mortem: the 2.1.5–2.1.7 install bug
-├── tests/                     Unit + integration tests (166 tests, all pass)
+├── tests/                     Unit + integration tests (213 tests, all pass)
 ├── docs/                      Technical docs (see below)
 └── assets/                    Logo and architecture diagram for this README
 ```
@@ -209,16 +225,16 @@ mango-server/
 See [`BUILD.md`](BUILD.md). In short: the server runs from source with
 Python 3.12 (`pip install -r requirements-server.txt`, then
 `python server/run_server.py start`), and the tests run with
-`python tests/run_tests.py` (166 tests). The Windows `Setup.exe`
+`python tests/run_tests.py` (213 tests). The Windows `Setup.exe`
 installers are built on Windows with PowerShell + `csc.exe` (.NET
 Framework) and need the **MangoMCP Full package** (Python 3.12 runtime
 plus `agent-desktop.exe` and `MangoOverlay.exe`) — a separate component
 that is not in this repo; see `BUILD.md` for where it comes from.
 
 Prebuilt installers are **not** committed to this repo. They are
-published as **GitHub Release assets** (`MangoServer-Setup-1.2.1.exe`,
-`MangoClient-Setup-2.1.9.exe`,
-`MangoClient-Setup-2.1.9-CustomHost.exe`).
+published as **GitHub Release assets** (`MangoServer-Setup-1.2.2.exe`,
+`MangoClient-Setup-2.2.1.exe`,
+`MangoClient-Setup-2.2.1-CustomHost.exe`).
 
 ## Security
 
@@ -231,7 +247,19 @@ published as **GitHub Release assets** (`MangoServer-Setup-1.2.1.exe`,
   empty. Windows account passwords live only on the machine that uses
   them, never on the server.
 - **Failed logins are rate-limited** (too many failed MCP auth attempts
-  from one IP returns `429` for 5 minutes).
+  from one IP returns `429` for 5 minutes; too many failed dashboard
+  logins locks that IP for 15 minutes). The admin password needs at
+  least 12 characters and is stored as scrypt with a random salt
+  (old SHA-256 hashes still log in once, then auto-upgrade).
+- **Machine secrets are DPAPI-encrypted on the machine** (Windows) and
+  rotate automatically every 90 days, or immediately when an admin
+  clicks rotate on the dashboard. The client refuses to talk to a
+  public server without TLS.
+- **Upgrade packages are Ed25519-signed** by the server and verified by
+  the client before they are applied; pushing an upgrade needs a human
+  confirmation on the dashboard and cannot be done through MCP.
+- **Dashboard sessions use CSRF tokens** and security headers
+  (CSP, X-Frame-Options, HSTS).
 - **Audit is metadata only.** No file contents, no passwords, no
   secrets in the audit log.
 - If you find a security problem, please report it privately first

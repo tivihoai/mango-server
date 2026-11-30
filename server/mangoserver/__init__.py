@@ -9,4 +9,4 @@ Mới ở 1.2.0: dashboard theo mẫu AgentPCManagement (thẻ tổng quan, bả
 máy đầy đủ CPU/RAM/GPU/ổ đĩa, tab Dashboard/Báo cáo/Logs máy/Nhật ký),
 monitor nền ping mỗi 10s + stats (system_info) mỗi 5 phút.
 """
-VERSION = "1.2.1"
+VERSION = "1.2.2"

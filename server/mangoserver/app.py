@@ -1,12 +1,18 @@
-"""Lắp ráp Mango Server 1.0: 1 tiến trình uvicorn, 1 cổng (mặc định 8443).
+"""Lắp ráp Mango Server 1.2.2: 1 tiến trình uvicorn, 1 cổng (mặc định 8443).
 
 - POST /mcp        : MCP endpoint (Streamable HTTP JSON-RPC) cho Agent AI.
 - WS   /ws        : WebSocket cho máy client (enrollment xong mới nối).
 - GET  /dashboard : Bảng điều khiển web (đăng nhập mật khẩu quản trị).
-- /api/*          : API của dashboard (+ /api/enroll public cho máy mới).
+- /api/*          : API của dashboard (+ /api/enroll cho máy mới — từ
+  1.2.2 BẮT BUỘC mã đăng ký; /api/enroll-request cũ đã xóa).
 - GET  /health    : kiểm tra sống (không cần xác thực).
+- GET  /api/packages/signing-key : khóa công khai Ed25519 để client
+  verify gói nâng cấp (khóa công khai nên public được).
 
 Chạy local bằng HTTP — TLS do Cloudflare Tunnel lo ở ngoài (máy ảo).
+Bảo mật (1.2.2): header CSP/X-Frame-Options/HSTS cho mọi response,
+CSRF token cho API POST của dashboard, giới hạn login sai, giới hạn
+kết nối WS chưa xác thực (tối đa 100, chờ auth tối đa 5s).
 """
 import asyncio
 import json
@@ -14,6 +20,8 @@ import time
 from contextlib import asynccontextmanager
 
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocketDisconnect
@@ -22,11 +30,41 @@ from . import VERSION
 from .auth import AuthStore
 from .dashboard import Sessions, dashboard_page, make_dashboard_routes, redirect_root
 from .hub import MachineHub
+from .mcp_endpoint import AuthFailLimiter, RateLimiter, Router, make_mcp_handler
 from .monitor import MachineMonitor
-from .mcp_endpoint import AuthFailLimiter, Router, make_mcp_handler
-from .packages import PackageStore, compare_versions
+from .packages import PackageSigner, PackageStore, compare_versions
 from .registry import Registry
+from .security import real_client_ip
 from .store import AuditLog, JsonStore
+
+# Giới hạn kết nối WS chưa xác thực (1.2.2, R10): tối đa 100, chờ
+# message auth đầu tiên tối đa 5s (trước đây 10s, không giới hạn).
+MAX_PENDING_WS = 100
+WS_AUTH_TIMEOUT_SECONDS = 5
+# Giới hạn enroll thành công: tối đa 30 máy mới / giờ / IP
+# (1.2.2, R1) — đủ cho đợt cài đặt nhiều máy cùng lúc, vẫn chặn
+# kẻ tấn công đăng ký ồ ạt máy giả.
+MAX_ENROLL_SUCCESS_PER_HOUR = 30
+ENROLL_SUCCESS_WINDOW_SECONDS = 3600
+
+
+async def _security_headers_middleware(request, call_next):
+    """Thêm header bảo mật cho mọi response (1.2.2, R7).
+
+    CSP: chỉ cho phép tài nguyên cùng origin (dashboard là 1 file HTML
+    inline, không dùng CDN); X-Frame-Options DENY chống clickjacking;
+    HSTS bắt buộc HTTPS (Cloudflare lo TLS ở ngoài)."""
+    response = await call_next(request)
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
+        "form-action 'self'")
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Strict-Transport-Security"] = (
+        "max-age=31536000; includeSubDomains")
+    return response
 
 
 def build_app(data_dir, version: str = VERSION,
@@ -54,10 +92,17 @@ def build_app(data_dir, version: str = VERSION,
     router = Router(registry, hub, audit, packages=packages)
     limiter = AuthFailLimiter()
     enroll_limiter = AuthFailLimiter(max_failures=5, window_seconds=60, block_seconds=300)
-    # Giới hạn riêng cho enroll bằng URL (§3.1): tối đa 5 lần thất bại /
-    # 10 phút / IP, chặn 10 phút.
-    enroll_request_limiter = AuthFailLimiter(max_failures=5, window_seconds=600,
-                                             block_seconds=600)
+    # 1.2.2: limiter cho /api/login — 5 lần sai / 5 phút / IP thì khóa
+    # 15 phút (chống brute-force mật khẩu quản trị, R2).
+    login_limiter = AuthFailLimiter(max_failures=5, window_seconds=300,
+                                    block_seconds=900)
+    # 1.2.2: rate-limit cả enroll THÀNH CÔNG theo IP (R1): kẻ tấn công
+    # không thể đăng ký ồ ạt máy giả dù có mã (mã 1 lần, nhưng nhiều mã).
+    enroll_success_limiter = RateLimiter(MAX_ENROLL_SUCCESS_PER_HOUR,
+                                         ENROLL_SUCCESS_WINDOW_SECONDS)
+    # 1.2.2: ký số gói nâng cấp (R6). Khóa riêng ở data/signing_key.pem,
+    # tự tạo lần đầu; KHÔNG commit file này lên git.
+    signer = PackageSigner(f"{data_dir}/signing_key.pem")
     sessions = Sessions()
 
     mcp_handler = make_mcp_handler(auth, router, limiter)
@@ -67,12 +112,25 @@ def build_app(data_dir, version: str = VERSION,
         return JSONResponse({"status": "ok", "version": version,
                              "server": "Mango Server"})
 
+    ws_pending = {"count": 0}  # kết nối WS chưa xác thực (1.2.2, R10)
+
     async def ws_handler(websocket):
-        await websocket.accept()
+        # 1.2.2: chặn kết nối WS chưa xác thực ồ ạt (tối đa 100).
+        if ws_pending["count"] >= MAX_PENDING_WS:
+            await websocket.close(code=1013)
+            return
+        ws_pending["count"] += 1
+        pending_counted = True
+        try:
+            await websocket.accept()
+        except Exception:
+            ws_pending["count"] -= 1
+            return
         machine_id = None
         try:
-            # Message đầu tiên phải là auth, chờ tối đa 10s.
-            first = await asyncio.wait_for(websocket.receive_text(), timeout=10)
+            # Message đầu tiên phải là auth, chờ tối đa 5s (1.2.2).
+            first = await asyncio.wait_for(websocket.receive_text(),
+                                           timeout=WS_AUTH_TIMEOUT_SECONDS)
             try:
                 msg = json.loads(first)
             except Exception:
@@ -87,7 +145,8 @@ def build_app(data_dir, version: str = VERSION,
                 return
             machine_id = str(msg.get("machine_id", ""))
             secret = str(msg.get("secret", ""))
-            rec = registry.verify_machine(machine_id, secret)
+            # 1.2.2: chấp nhận cả secret cũ trong grace 24h sau khi xoay.
+            rec, via_previous = registry.verify_machine_grace(machine_id, secret)
             if rec is None:
                 audit.append("ws.auth_failed", machine_id=machine_id, ok=False,
                              error_code="BAD_MACHINE_CREDENTIAL")
@@ -96,11 +155,23 @@ def build_app(data_dir, version: str = VERSION,
                 await websocket.close(code=4401)
                 return
             await hub.register(machine_id, websocket)
+            ws_pending["count"] -= 1
+            pending_counted = False
+            # 1.2.2: máy xác thực bằng secret MỚI (không phải secret cũ
+            # trong grace) sau khi bị xoay -> nó đã có secret mới, tắt
+            # cờ rotation_required và xóa secret cũ ngay.
+            if not via_previous and rec.get("rotation_required"):
+                registry.complete_rotation(machine_id)
+                rec = registry.get(machine_id) or rec
             client_ip = websocket.client.host if websocket.client else ""
             audit.append("ws.connected", machine_id=machine_id, ok=True)
             await websocket.send_text(json.dumps(
                 {"type": "welcome", "machine_id": machine_id,
-                 "status": rec.get("status")}))
+                 "status": rec.get("status"),
+                 # 1.2.2: báo client biết secret đã bị xoay (đang dùng
+                 # secret cũ trong grace, hoặc admin vừa bấm xoay) để
+                 # client tự lấy secret mới.
+                 "secret_rotated": bool(via_previous or rec.get("rotation_required"))}))
             while True:
                 try:
                     raw = await websocket.receive_text()
@@ -125,7 +196,10 @@ def build_app(data_dir, version: str = VERSION,
                         allowed_tools=msg.get("allowed_tools"))
                     rec = registry.get(machine_id) or {}
                     ack = {"type": "heartbeat_ack",
-                           "server_time": int(time.time())}
+                           "server_time": int(time.time()),
+                           # 1.2.2: admin vừa xoay secret (hoặc secret đã
+                           # tới hạn 90 ngày) -> client tự lấy secret mới.
+                           "rotation_required": bool(rec.get("rotation_required"))}
                     # desired_scope: chỉ gửi khi đã đặt VÀ khác reported.
                     desired = rec.get("desired_scope")
                     reported = list(rec.get("reported_tools") or [])
@@ -145,6 +219,10 @@ def build_app(data_dir, version: str = VERSION,
                                 "sha256": pkg.get("sha256", ""),
                                 "size": int(pkg.get("size", 0)),
                                 "requires_restart": bool(pkg.get("requires_restart", False)),
+                                # 1.2.2: chữ ký Ed25519 — client verify
+                                # trước khi áp dụng (gói cũ chưa ký có
+                                # signature rỗng, client sẽ từ chối).
+                                "signature": pkg.get("signature", ""),
                             }
                     ack["upgrade"] = upgrade
                     # Client vừa chạy lại với đúng bản đích -> xong nâng cấp.
@@ -173,6 +251,10 @@ def build_app(data_dir, version: str = VERSION,
         except Exception:
             pass
         finally:
+            # Kết nối đóng trước khi xác thực xong vẫn đang tính trong
+            # số WS chờ (đã trừ ở bước register nếu xác thực thành công).
+            if pending_counted:
+                ws_pending["count"] -= 1
             if machine_id:
                 await hub.unregister(machine_id, websocket)
                 audit.append("ws.disconnected", machine_id=machine_id, ok=True)
@@ -189,6 +271,8 @@ def build_app(data_dir, version: str = VERSION,
         Route("/api/config/change-password", dash["config_change_password"],
               methods=["POST"]),
         Route("/api/config/enrollment-ttl", dash["config_enrollment_ttl"],
+              methods=["POST"]),
+        Route("/api/config/max-pending-machines", dash["config_max_pending"],
               methods=["POST"]),
         Route("/api/machines", dash["machines"], methods=["GET"]),
         Route("/api/machines/overview", dash["overview"], methods=["GET"]),
@@ -224,10 +308,16 @@ def build_app(data_dir, version: str = VERSION,
               methods=["DELETE"]),
         Route("/api/packages/{version}/download", dash["packages_download"],
               methods=["GET"]),
+        # 1.2.2: khóa công khai Ed25519 (public) để client verify gói.
+        Route("/api/packages/signing-key", dash["signing_key"], methods=["GET"]),
         Route("/api/enroll", dash["enroll"], methods=["POST"]),
-        Route("/api/enroll-request", dash["enroll_request"], methods=["POST"]),
+        # 1.2.2: máy tự xoay secret (xác thực bằng secret hiện tại).
+        Route("/api/machine/rotate-secret", dash["rotate_secret_self"],
+              methods=["POST"]),
         WebSocketRoute("/ws", ws_handler),
-    ], lifespan=_lifespan)
+    ], lifespan=_lifespan, middleware=[
+        Middleware(BaseHTTPMiddleware, dispatch=_security_headers_middleware),
+    ])
     app.state.version = version
     app.state.started_at = time.time()
     app.state.server_host = host
@@ -239,10 +329,12 @@ def build_app(data_dir, version: str = VERSION,
     app.state.hub = hub
     app.state.monitor = monitor
     app.state.packages = packages
+    app.state.signer = signer
     app.state.router = router
     app.state.limiter = limiter
     app.state.enroll_limiter = enroll_limiter
-    app.state.enroll_request_limiter = enroll_request_limiter
+    app.state.login_limiter = login_limiter
+    app.state.enroll_success_limiter = enroll_success_limiter
     app.state.sessions = sessions
     return app
 

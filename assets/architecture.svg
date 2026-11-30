@@ -43,18 +43,18 @@
   <!-- right: Windows machines -->
   <rect x="900" y="135" width="270" height="95" rx="12" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
   <text x="915" y="167" font-size="16" font-weight="700" fill="#f8fafc">Windows machine 1</text>
-  <text x="915" y="192" font-size="13.5" fill="#cbd5e1">Mango Client 2.2.0</text>
-  <text x="915" y="213" font-size="13.5" fill="#cbd5e1">101 tools · SYSTEM service</text>
+  <text x="915" y="192" font-size="13.5" fill="#cbd5e1">Mango Client 2.2.1</text>
+  <text x="915" y="213" font-size="13.5" fill="#cbd5e1">62 tools by default · SYSTEM service</text>
 
   <rect x="900" y="265" width="270" height="95" rx="12" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
   <text x="915" y="297" font-size="16" font-weight="700" fill="#f8fafc">Windows machine 2</text>
-  <text x="915" y="322" font-size="13.5" fill="#cbd5e1">Mango Client 2.2.0</text>
-  <text x="915" y="343" font-size="13.5" fill="#cbd5e1">101 tools · SYSTEM service</text>
+  <text x="915" y="322" font-size="13.5" fill="#cbd5e1">Mango Client 2.2.1</text>
+  <text x="915" y="343" font-size="13.5" fill="#cbd5e1">62 tools by default · SYSTEM service</text>
 
   <rect x="900" y="395" width="270" height="95" rx="12" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
   <text x="915" y="427" font-size="16" font-weight="700" fill="#f8fafc">Windows machine 3</text>
-  <text x="915" y="452" font-size="13.5" fill="#cbd5e1">Mango Client 2.2.0</text>
-  <text x="915" y="473" font-size="13.5" fill="#cbd5e1">101 tools · SYSTEM service</text>
+  <text x="915" y="452" font-size="13.5" fill="#cbd5e1">Mango Client 2.2.1</text>
+  <text x="915" y="473" font-size="13.5" fill="#cbd5e1">62 tools by default · SYSTEM service</text>
 
   <!-- arrows: left -> center -->
   <line x1="280" y1="210" x2="352" y2="210" stroke="#22d3ee" stroke-width="2" marker-end="url(#arrow)"/>

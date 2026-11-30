@@ -23,9 +23,9 @@ auth = AuthStore(JsonStore(
 if auth.admin_password_set():
     print("Da co mat khau quan tri.")
 else:
-    if not ADMIN_PW or len(ADMIN_PW) < 4:
+    if not ADMIN_PW or len(ADMIN_PW) < 12:
         print("CHUA DAT MAT KHAU QUAN TRI: dat bien moi truong "
-              "MANGO_ADMIN_PASSWORD (toi thieu 4 ky tu) roi chay lai.")
+              "MANGO_ADMIN_PASSWORD (toi thieu 12 ky tu) roi chay lai.")
         raise SystemExit(1)
     auth.set_admin_password(ADMIN_PW)
     print("Da dat mat khau quan tri.")

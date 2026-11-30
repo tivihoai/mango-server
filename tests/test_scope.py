@@ -117,7 +117,9 @@ class TestRegistryScope(unittest.TestCase):
 
 class TestScopeApi(unittest.TestCase):
     def _login(self, client):
-        client.post("/api/login", json={"password": "test-admin-password"})
+        r = client.post("/api/login", json={"password": "test-admin-password"})
+        if r.status_code == 200:
+            client.headers["X-CSRF-Token"] = r.json().get("csrf_token", "")
 
     def test_scope_requires_login(self):
         client, app = _client()

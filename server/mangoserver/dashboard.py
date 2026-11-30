@@ -1,8 +1,10 @@
-"""Dashboard web của Mango Server 1.0.
+"""Dashboard web của Mango Server 1.2.2.
 
 Một trang HTML duy nhất tại /dashboard (không dùng thư viện ngoài, chỉ
 fetch API). Đăng nhập bằng mật khẩu quản trị Server, phiên lưu bằng
-cookie HttpOnly (ms_session), hết hạn sau 12 giờ.
+cookie HttpOnly + Secure (ms_session), hết hạn sau 12 giờ. Mọi API
+POST của dashboard yêu cầu CSRF token (header X-CSRF-Token) gắn với
+phiên; phiên được xoay (đổi session id) ngay sau khi đăng nhập.
 
 Dashboard cho Quản trị viên:
 - Xem danh sách máy (tên, trạng thái duyệt, online/offline, bản).
@@ -13,7 +15,9 @@ Dashboard cho Quản trị viên:
 - KHÔNG hiện mật khẩu Windows hay secret máy (2 thứ đó không có trên
   Server; secret máy/token chỉ hiện ĐÚNG 1 lần lúc tạo).
 
-Mọi API (trừ /api/login và /api/enroll) đều yêu cầu session hợp lệ.
+Mọi API (trừ /api/login, /api/enroll và /api/packages/signing-key)
+đều yêu cầu session hợp lệ. /api/enroll yêu cầu mã đăng ký 1 lần
+(từ 1.2.2, đường enroll bằng URL không cần mã đã xóa).
 """
 import hashlib
 import json
@@ -27,7 +31,7 @@ from starlette.responses import (
     RedirectResponse,
 )
 
-from .security import new_token
+from .security import new_token, real_client_ip
 
 SESSION_TTL_SECONDS = 12 * 3600  # phiên dashboard hết hạn sau 12 giờ
 MAX_PACKAGE_BYTES = 200 * 1024 * 1024  # gói client tối đa 200MB (§4.4)
@@ -35,29 +39,57 @@ MAX_PACKAGE_BYTES = 200 * 1024 * 1024  # gói client tối đa 200MB (§4.4)
 
 class Sessions:
     """Phiên đăng nhập dashboard, lưu trong bộ nhớ (Server restart thì
-    đăng nhập lại — chấp nhận được ở 1.0)."""
+    đăng nhập lại — chấp nhận được ở 1.0).
+
+    Mỗi phiên có 1 CSRF token riêng (1.2.2): frontend gửi kèm header
+    X-CSRF-Token cho mọi API POST; server từ chối nếu token sai.
+    Session id được xoay sau khi đăng nhập (chống session fixation)."""
 
     def __init__(self):
-        self._sessions = {}  # session_id -> created_ts
+        self._sessions = {}  # session_id -> {"created": ts, "csrf": str}
 
     def create(self) -> str:
         sid = new_token(24)
-        self._sessions[sid] = time.time()
+        self._sessions[sid] = {"created": time.time(),
+                               "csrf": new_token(24)}
         return sid
 
     def valid(self, sid: str) -> bool:
         if not sid:
             return False
-        created = self._sessions.get(sid)
-        if created is None:
+        rec = self._sessions.get(sid)
+        if rec is None:
             return False
-        if time.time() - created > SESSION_TTL_SECONDS:
+        if time.time() - rec["created"] > SESSION_TTL_SECONDS:
             del self._sessions[sid]
             return False
         return True
 
     def destroy(self, sid: str) -> None:
         self._sessions.pop(sid, None)
+
+    def csrf_token(self, sid: str) -> str:
+        """CSRF token của phiên (rỗng nếu phiên không hợp lệ)."""
+        rec = self._sessions.get(sid)
+        return rec["csrf"] if rec else ""
+
+    def valid_csrf(self, sid: str, token: str) -> bool:
+        """Kiểm tra CSRF token gắn với phiên (so sánh an toàn)."""
+        import hmac
+        rec = self._sessions.get(sid)
+        if rec is None or not token:
+            return False
+        return hmac.compare_digest(str(token), rec["csrf"])
+
+    def rotate(self, sid: str) -> str:
+        """Đổi session id mới (giữ nguyên CSRF token), trả id mới.
+        Dùng sau khi đăng nhập thành công để chống session fixation."""
+        rec = self._sessions.pop(sid, None)
+        if rec is None:
+            return self.create()
+        new_sid = new_token(24)
+        self._sessions[new_sid] = rec
+        return new_sid
 
 
 def _session_id(request) -> str:
@@ -74,6 +106,23 @@ def _need_auth(request):
                         status_code=401)
 
 
+def _need_auth_post(request):
+    """Như _need_auth, cộng kiểm tra CSRF token cho API POST (1.2.2).
+
+    Thứ tự: session trước (401 nếu chưa đăng nhập), CSRF sau (403).
+    Header: X-CSRF-Token, lấy từ response /api/login hoặc cookie ms_csrf."""
+    err = _need_auth(request)
+    if err is not None:
+        return err
+    sessions = request.app.state.sessions
+    if not sessions.valid_csrf(_session_id(request),
+                               request.headers.get("x-csrf-token", "")):
+        return JSONResponse({"error": "csrf",
+                             "message": "Thieu hoac sai CSRF token"},
+                            status_code=403)
+    return None
+
+
 def _json_ok(payload, status_code: int = 200):
     return JSONResponse(payload, status_code=status_code)
 
@@ -84,6 +133,7 @@ def _json_err(message: str, status_code: int = 400):
 
 def make_dashboard_routes():
     """Trả dict các handler API. Dùng closure lấy state từ request.app."""
+    from . import toolgroups
     from .auth import make_machine_credential
     from .hub import CallError
     from .security import summarize_args
@@ -94,21 +144,53 @@ def make_dashboard_routes():
         except Exception:
             return _json_err("Yeu cau khong hop le", 400)
         auth = request.app.state.auth
+        st = request.app.state
+        # 1.2.2: chống brute-force — 5 lần sai / 5 phút / IP thì khóa 15 phút.
+        limiter = getattr(st, "login_limiter", None)
+        client_ip = real_client_ip(request)
+        if limiter is not None and limiter.is_blocked(client_ip):
+            st.audit.append("dashboard.login", actor="admin", ok=False,
+                            error_code="RATE_LIMITED")
+            return _json_err("Qua nhieu lan dang nhap sai, thu lai sau 15 phut", 429)
         if auth.verify_admin_password(str(body.get("password", ""))):
-            sid = request.app.state.sessions.create()
-            resp = _json_ok({"ok": True})
+            if limiter is not None:
+                limiter.record_success(client_ip)
+            # Xoay session ngay sau khi đăng nhập (chống session fixation).
+            sid = st.sessions.rotate(_session_id(request))
+            csrf = st.sessions.csrf_token(sid)
+            resp = _json_ok({"ok": True, "csrf_token": csrf})
+            # 1.2.2: cookie secure=True khi truy cập qua HTTPS (qua
+            # Cloudflare Tunnel; uvicorn bật proxy_headers nên scheme
+            # phản ánh đúng). Truy cập trực tiếp bằng HTTP (LAN/test)
+            # thì cookie không secure — lúc đó mật khẩu cũng đã đi
+            # bằng HTTP rồi nên không mất thêm gì; luôn dùng HTTPS
+            # qua tunnel cho dashboard thật.
+            secure_cookie = request.url.scheme == "https"
             resp.set_cookie("ms_session", sid, httponly=True, samesite="lax",
-                            path="/", max_age=SESSION_TTL_SECONDS)
-            request.app.state.audit.append("dashboard.login", actor="admin", ok=True)
+                            path="/", max_age=SESSION_TTL_SECONDS,
+                            secure=secure_cookie)
+            # CSRF token để JS đọc được (không httponly) — không phải
+            # bí mật, chỉ để chứng minh request từ trang dashboard.
+            resp.set_cookie("ms_csrf", csrf, samesite="lax", path="/",
+                            max_age=SESSION_TTL_SECONDS, secure=secure_cookie)
+            st.audit.append("dashboard.login", actor="admin", ok=True)
             return resp
-        request.app.state.audit.append("dashboard.login", actor="admin", ok=False,
-                                       error_code="WRONG_PASSWORD")
+        if limiter is not None:
+            limiter.record_failure(client_ip)
+        st.audit.append("dashboard.login", actor="admin", ok=False,
+                        error_code="WRONG_PASSWORD")
         return _json_err("Mat khau khong dung", 401)
 
     async def logout(request):
+        # CSRF cho logout khi đang đăng nhập (chống trang khác tự
+        # đăng xuất admin); chưa đăng nhập thì vẫn xóa cookie cho sạch.
+        err = _need_auth_post(request)
+        if err is not None and err.status_code != 401:
+            return err
         request.app.state.sessions.destroy(_session_id(request))
         resp = _json_ok({"ok": True})
         resp.delete_cookie("ms_session", path="/")
+        resp.delete_cookie("ms_csrf", path="/")
         return resp
 
     async def status(request):
@@ -132,7 +214,13 @@ def make_dashboard_routes():
         err = _need_auth(request)
         if err:
             return err
-        return _json_ok({"machines": request.app.state.registry.list_public()})
+        st = request.app.state
+        return _json_ok({"machines": st.registry.list_public(),
+                         # 1.2.2: tên bị trùng — cảnh báo admin khỏi duyệt
+                         # nhầm máy giả mạo tên máy thật (R1).
+                         "duplicate_names": st.registry.duplicate_names(),
+                         "pending_count": st.registry.pending_count(),
+                         "max_pending_machines": st.auth.get_max_pending_machines()})
 
     # ----- Dashboard 1.2.0 (mẫu AgentPCManagement) -----
     async def overview(request):
@@ -154,7 +242,7 @@ def make_dashboard_routes():
     async def scan_now(request):
         """Nút "Quét ngay": chạy 1 lượt ping + stats ngay (không chờ nhịp
         10s/5 phút). Chạy nền để không chặn request quá lâu."""
-        err = _need_auth(request)
+        err = _need_auth_post(request)
         if err:
             return err
         monitor = getattr(request.app.state, "monitor", None)
@@ -167,7 +255,7 @@ def make_dashboard_routes():
         return _json_ok({"ok": True, "message": "Dang quet, tai lai sau vai giay"})
 
     async def machine_action(request):
-        err = _need_auth(request)
+        err = _need_auth_post(request)
         if err:
             return err
         machine_id = request.path_params["machine_id"]
@@ -194,22 +282,27 @@ def make_dashboard_routes():
                             machine_id=machine_id, ok=True)
             return _json_ok({"ok": True})
         if action == "rotate-secret":
-            machine_id_new, secret = make_machine_credential()
             rec = st.registry.get(machine_id)
             if rec is None:
                 return _json_err("Khong tim thay may", 404)
-            # Giữ nguyên machine_id, chỉ xoay secret.
+            # 1.2.2: xoay secret — secret cũ còn hiệu lực 24h (grace) để
+            # máy kịp lấy secret mới. Gửi secret mới cho máy đang online
+            # qua WS để nó áp dụng ngay; máy offline sẽ tự xoay khi nối
+            # lại (cờ rotation_required). Secret mới chỉ trả 1 lần này.
+            _, secret = make_machine_credential()
             st.registry.rotate_secret(machine_id, secret)
-            await st.hub.send_admin(machine_id, "disconnect",
-                                    "Secret da xoay, hay noi lai bang secret moi")
+            sent = await st.hub.send_admin(
+                machine_id, "rotate_secret",
+                json.dumps({"secret": secret}))
             st.audit.append("dashboard.machine_rotate_secret", actor="admin",
-                            machine_id=machine_id, ok=True)
-            # Secret chỉ trả 1 lần này, dashboard phải hiện rồi quên.
-            return _json_ok({"ok": True, "machine_id": machine_id, "secret": secret})
+                            machine_id=machine_id, ok=True, sent=sent)
+            return _json_ok({"ok": True, "machine_id": machine_id, "secret": secret,
+                             "sent_to_machine": sent,
+                             "note": "Secret cu con hieu luc 24h. May online se tu doi secret moi; may offline phai lay secret moi khi noi lai."})
         return _json_err("Hanh dong khong hop le", 400)
 
     async def machine_call(request):
-        err = _need_auth(request)
+        err = _need_auth_post(request)
         if err:
             return err
         machine_id = request.path_params["machine_id"]
@@ -227,6 +320,12 @@ def make_dashboard_routes():
             return _json_err(f"May chua duoc duyet (trang thai: {rec.get('status')})", 403)
         if not st.hub.is_connected(machine_id) or not st.registry.is_online(rec):
             return _json_err("May khong online", 503)
+        # 1.2.2 (R9): dashboard cũng phải qua kiểm tra tool group
+        # server-side (trước đây chỉ client tự kiểm tra scope của nó).
+        # Dashboard là admin nên được gọi mọi tool đã biết — tool lạ
+        # bị chặn ngay thay vì tới máy mới lỗi.
+        if tool not in toolgroups.ALL_TOOLS:
+            return _json_err(f"Tool khong ton tai: {tool}", 400)
         try:
             result = await st.hub.call(machine_id, tool, args)
         except CallError as exc:
@@ -241,7 +340,7 @@ def make_dashboard_routes():
         return _json_ok({"ok": True, "result": result})
 
     async def machine_admin(request):
-        err = _need_auth(request)
+        err = _need_auth_post(request)
         if err:
             return err
         machine_id = request.path_params["machine_id"]
@@ -263,7 +362,7 @@ def make_dashboard_routes():
         return _json_ok({"tokens": request.app.state.auth.list_enrollment_tokens()})
 
     async def enrollment_create(request):
-        err = _need_auth(request)
+        err = _need_auth_post(request)
         if err:
             return err
         try:
@@ -279,7 +378,7 @@ def make_dashboard_routes():
                          "expires_in_seconds": request.app.state.auth.get_enrollment_ttl()})
 
     async def enrollment_revoke(request):
-        err = _need_auth(request)
+        err = _need_auth_post(request)
         if err:
             return err
         try:
@@ -297,7 +396,7 @@ def make_dashboard_routes():
         return _json_ok({"tokens": request.app.state.auth.list_agent_tokens()})
 
     async def agent_token_create(request):
-        err = _need_auth(request)
+        err = _need_auth_post(request)
         if err:
             return err
         try:
@@ -317,7 +416,7 @@ def make_dashboard_routes():
                          "record": request.app.state.auth.list_agent_tokens()[-1]})
 
     async def agent_token_action(request):
-        err = _need_auth(request)
+        err = _need_auth_post(request)
         if err:
             return err
         token_id = request.path_params["token_id"]
@@ -346,9 +445,13 @@ def make_dashboard_routes():
     async def enroll(request):
         """Máy mới dùng mã đăng ký để đổi lấy credential bền vững.
         Public (không cần session) nhưng bị giới hạn tốc độ theo IP.
-        Trả {machine_id, secret} — secret chỉ hiện 1 lần này."""
+        Trả {machine_id, secret} — secret chỉ hiện 1 lần này.
+
+        1.2.2 (R1): giới hạn số máy pending cùng lúc (mặc định 20, đổi
+        được trên dashboard) và rate-limit cả enroll THÀNH CÔNG theo IP
+        (tối đa 10/giờ/IP) để không ai đăng ký ồ ạt máy giả."""
         st = request.app.state
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = real_client_ip(request)
         if st.enroll_limiter.is_blocked(client_ip):
             return _json_err("Qua nhieu lan thu, thu lai sau", 429)
         try:
@@ -364,13 +467,33 @@ def make_dashboard_routes():
             st.audit.append("enroll.failed", actor="enroll", ok=False,
                             error_code="INVALID_ENROLLMENT_TOKEN")
             return _json_err("Ma dang ky khong hop le, het han hoac da dung", 401)
+        # Mã hợp lệ nhưng vẫn chặn nếu đã quá nhiều máy pending hoặc
+        # IP này enroll thành công quá nhiều trong giờ qua.
+        max_pending = st.auth.get_max_pending_machines()
+        if st.registry.pending_count() >= max_pending:
+            st.audit.append("enroll.failed", actor="enroll", ok=False,
+                            error_code="PENDING_LIMIT")
+            return _json_err(
+                f"Da co {max_pending} may dang cho duyet, hay duyet hoac xoa bot truoc khi enroll may moi",
+                429)
+        success_limiter = getattr(st, "enroll_success_limiter", None)
+        if success_limiter is not None and not success_limiter.allow(client_ip):
+            st.audit.append("enroll.failed", actor="enroll", ok=False,
+                            error_code="RATE_LIMITED")
+            return _json_err("IP nay da enroll qua nhieu may trong gio qua, thu lai sau",
+                             429)
         machine_id, secret = make_machine_credential()
         st.registry.enroll(name or machine_id, version, secret, machine_id)
+        duplicate = name and name.lower() in [
+            n.lower() for n in st.registry.duplicate_names()]
         st.audit.append("enroll.ok", actor="enroll", machine_id=machine_id,
                         machine_name=name, ok=True)
         return _json_ok({"ok": True, "machine_id": machine_id, "secret": secret,
                          "status": "pending",
-                         "note": "May dang o trang thai cho duyet. Quan tri vien duyet tren dashboard thi moi dieu khien duoc."})
+                         "duplicate_name": bool(duplicate),
+                         "note": "May dang o trang thai cho duyet. Quan tri vien duyet tren dashboard thi moi dieu khien duoc."
+                         + (" CANH BAO: da co may khac cung ten nay, kiem tra ky truoc khi duyet."
+                            if duplicate else "")})
 
     # ----- Nấc 1 (§1.2): Tab Cấu hình -----
     async def config(request):
@@ -391,11 +514,12 @@ def make_dashboard_routes():
             "machines_pending": sum(1 for m in machines if m["status"] == "pending"),
             "agent_tokens_total": len(st.auth.list_agent_tokens()),
             "enrollment_ttl_seconds": st.auth.get_enrollment_ttl(),
+            "max_pending_machines": st.auth.get_max_pending_machines(),
             "admin_password_set": st.auth.admin_password_set(),
         })
 
     async def config_change_password(request):
-        err = _need_auth(request)
+        err = _need_auth_post(request)
         if err:
             return err
         try:
@@ -416,8 +540,32 @@ def make_dashboard_routes():
         st.audit.append("dashboard.config_password", actor="admin", ok=True)
         return _json_ok({"ok": True})
 
+    async def config_max_pending(request):
+        """Đổi giới hạn số máy pending tối đa cùng lúc (1.2.2, R1)."""
+        err = _need_auth_post(request)
+        if err:
+            return err
+        try:
+            body = await request.json()
+        except Exception:
+            return _json_err("Yeu cau khong hop le", 400)
+        st = request.app.state
+        try:
+            count = int(body.get("max_pending_machines"))
+        except (TypeError, ValueError):
+            return _json_err("max_pending_machines phai la so nguyen", 400)
+        try:
+            st.auth.set_max_pending_machines(count)
+        except ValueError as exc:
+            return _json_err(str(exc), 400)
+        st.audit.append("dashboard.config_max_pending", actor="admin",
+                        max_pending_machines=st.auth.get_max_pending_machines(),
+                        ok=True)
+        return _json_ok({"ok": True,
+                         "max_pending_machines": st.auth.get_max_pending_machines()})
+
     async def config_enrollment_ttl(request):
-        err = _need_auth(request)
+        err = _need_auth_post(request)
         if err:
             return err
         try:
@@ -458,7 +606,7 @@ def make_dashboard_routes():
         })
 
     async def machine_scope_set(request):
-        err = _need_auth(request)
+        err = _need_auth_post(request)
         if err:
             return err
         machine_id = request.path_params["machine_id"]
@@ -484,7 +632,7 @@ def make_dashboard_routes():
     # ----- Nâng cấp + khởi động lại máy (§4.2, §4.5) -----
     async def machine_upgrade(request):
         from .mcp_endpoint import apply_upgrade_target
-        err = _need_auth(request)
+        err = _need_auth_post(request)
         if err:
             return err
         machine_id = request.path_params["machine_id"]
@@ -492,6 +640,14 @@ def make_dashboard_routes():
             body = await request.json()
         except Exception:
             body = {}
+        # 1.2.2 (R6): đẩy bản mới là hành động nguy hiểm (máy tự tải
+        # zip về và chạy mã với quyền SYSTEM) nên bắt buộc admin xác
+        # nhận tay: body phải có "confirm": true. Token MCP không được
+        # đẩy nâng cấp (đã gỡ khỏi MCP endpoint).
+        if not (body or {}).get("confirm"):
+            return _json_err(
+                "Day ban moi can xac nhan tay: gui them \"confirm\": true "
+                "(dashboard se hoi lai truoc khi day)", 400)
         st = request.app.state
         target = (body or {}).get("target_version") or None
         ok, res = await apply_upgrade_target(
@@ -507,7 +663,7 @@ def make_dashboard_routes():
                          "sent": res["sent"]})
 
     async def machine_restart(request):
-        err = _need_auth(request)
+        err = _need_auth_post(request)
         if err:
             return err
         machine_id = request.path_params["machine_id"]
@@ -538,7 +694,7 @@ def make_dashboard_routes():
         return _json_ok({"packages": request.app.state.packages.list()})
 
     async def packages_upload(request):
-        err = _need_auth(request)
+        err = _need_auth_post(request)
         if err:
             return err
         st = request.app.state
@@ -591,14 +747,27 @@ def make_dashboard_routes():
             return _json_err("Khong doc duoc file upload", 400)
         dest = packages_dir / filename
         os.replace(tmp_path, dest)
+        sha_hex = sha.hexdigest()
+        # 1.2.2 (R6): ký gói bằng Ed25519. Client verify chữ ký bằng
+        # khóa công khai (GET /api/packages/signing-key) trước khi áp
+        # dụng. Gói không có chữ ký (upload từ bản cũ) vẫn lưu được
+        # nhưng client 2.2.1 sẽ từ chối.
+        signature = ""
+        signer = getattr(st, "signer", None)
+        if signer is not None:
+            try:
+                signature = signer.sign(version, sha_hex)
+            except Exception:
+                signature = ""
         record = {
             "version": version,
             "filename": filename,
-            "sha256": sha.hexdigest(),
+            "sha256": sha_hex,
             "size": size,
             "requires_restart": requires_restart,
             "created_at": int(time.time()),
             "note": note,
+            "signature": signature,
         }
         st.packages.add(record)
         st.audit.append("dashboard.package_upload", actor="admin",
@@ -606,7 +775,7 @@ def make_dashboard_routes():
         return _json_ok({"ok": True, "package": record})
 
     async def packages_delete(request):
-        err = _need_auth(request)
+        err = _need_auth_post(request)
         if err:
             return err
         version = request.path_params["version"]
@@ -644,56 +813,55 @@ def make_dashboard_routes():
             return _json_err("Khong tim thay goi", 404)
         st.audit.append("package.download", machine_id=machine_id,
                         version=version, ok=True)
-        return FileResponse(str(path), media_type="application/zip",
+        # 1.2.2: kèm chữ ký Ed25519 trong header để client verify
+        # (chữ ký cũng đi kèm message upgrade_available).
+        rec_pkg = st.packages.get(version) or {}
+        resp = FileResponse(str(path), media_type="application/zip",
                             filename=path.name)
+        if rec_pkg.get("signature"):
+            resp.headers["X-Mango-Signature"] = rec_pkg["signature"]
+        return resp
 
-    # ----- Enroll bằng URL (§3.1) -----
-    async def enroll_request(request):
-        """Máy mới xin enroll bằng URL (public, không cần mã đăng ký).
-        Giới hạn tốc độ riêng: tối đa 5 lần thất bại / 10 phút / IP,
-        chặn 10 phút (dùng lại AuthFailLimiter). Máy tạo ra ở trạng thái
-        pending — Quản trị viên duyệt trên dashboard thì mới điều khiển được.
-        Secret chỉ trả 1 lần này."""
+    async def signing_key(request):
+        """Khóa công khai Ed25519 để client verify gói nâng cấp (public,
+        không cần xác thực — chỉ là khóa công khai)."""
+        signer = getattr(request.app.state, "signer", None)
+        if signer is None:
+            return _json_err("Server chua cau hinh ky goi", 503)
+        return _json_ok({"ok": True,
+                         "public_key_pem": signer.public_key_pem()})
+
+    async def rotate_secret_self(request):
+        """Máy tự xoay secret của mình (1.2.2, R3).
+
+        Xác thực bằng credential máy hiện tại
+        (Authorization: Bearer <machine_id>.<secret> — chấp nhận cả
+        secret cũ trong grace 24h). Server tạo secret mới, xoay (secret
+        cũ còn hiệu lực 24h), trả secret mới 1 lần. Client lưu secret
+        mới (mã hóa DPAPI) rồi nối lại; khi nối lại bằng secret mới,
+        server tự hoàn tất việc xoay.
+        Dùng khi: admin bấm xoay trên dashboard (client nhận cờ
+        rotation_required qua heartbeat/welcome) hoặc secret đã quá
+        90 ngày (client tự xoay định kỳ)."""
         st = request.app.state
-        client_ip = request.client.host if request.client else "unknown"
-        if st.enroll_request_limiter.is_blocked(client_ip):
-            st.audit.append("enroll_request.failed", actor="enroll_request",
-                            ok=False, error_code="RATE_LIMITED")
-            return _json_err("Qua nhieu lan thu, thu lai sau", 429)
-
-        def _fail(message, status_code=400):
-            st.enroll_request_limiter.record_failure(client_ip)
-            st.audit.append("enroll_request.failed", actor="enroll_request",
-                            ok=False, error_code="BAD_REQUEST")
-            return _json_err(message, status_code)
-
-        try:
-            body = await request.json()
-        except Exception:
-            return _fail("Yeu cau khong hop le")
-        if not isinstance(body, dict):
-            return _fail("Yeu cau khong hop le")
-        name_raw = body.get("machine_name")
-        if not isinstance(name_raw, str) or not name_raw.strip():
-            return _fail("Thieu machine_name")
-        name = name_raw.strip()
-        version = str(body.get("version", "") or "")
-        client_version = body.get("client_version")
-        allowed_tools = body.get("allowed_tools")
-        if client_version is not None and not isinstance(client_version, str):
-            return _fail("client_version phai la chuoi")
-        if allowed_tools is not None and (
-                not isinstance(allowed_tools, list)
-                or any(not isinstance(t, str) for t in allowed_tools)):
-            return _fail("allowed_tools phai la danh sach chuoi")
-        machine_id, secret = make_machine_credential()
-        st.registry.enroll(name, version, secret, machine_id)
-        st.registry.update_reported(machine_id, client_version, allowed_tools)
-        st.audit.append("enroll_request.ok", actor="enroll_request",
-                        machine_id=machine_id, machine_name=name, ok=True)
-        return _json_ok({"ok": True, "machine_id": machine_id, "secret": secret,
-                         "status": "pending",
-                         "note": "May dang o trang thai cho duyet. Quan tri vien duyet tren dashboard thi moi dieu khien duoc."})
+        auth_header = request.headers.get("authorization", "")
+        machine_id, secret = "", ""
+        if auth_header.lower().startswith("bearer "):
+            bearer = auth_header[7:].strip()
+            if "." in bearer:
+                machine_id, secret = bearer.split(".", 1)
+        rec, _via_previous = (st.registry.verify_machine_grace(machine_id, secret)
+                              if machine_id else (None, False))
+        if rec is None:
+            st.audit.append("machine.rotate_secret", machine_id=machine_id,
+                            ok=False, error_code="BAD_MACHINE_CREDENTIAL")
+            return _json_err("Credential may khong hop le", 401)
+        _, new_secret = make_machine_credential()
+        st.registry.rotate_secret(machine_id, new_secret)
+        st.audit.append("machine.rotate_secret", machine_id=machine_id, ok=True)
+        return _json_ok({"ok": True, "machine_id": machine_id,
+                         "secret": new_secret,
+                         "note": "Secret cu con hieu luc 24h. Luu secret moi (ma hoa) roi noi lai bang secret moi."})
 
     return {
         "login": login, "logout": logout, "status": status,
@@ -705,14 +873,15 @@ def make_dashboard_routes():
         "agent_token_list": agent_token_list, "agent_token_create": agent_token_create,
         "agent_token_action": agent_token_action, "audit_list": audit_list,
         "enroll": enroll,
+        "signing_key": signing_key, "rotate_secret_self": rotate_secret_self,
         "config": config, "config_change_password": config_change_password,
         "config_enrollment_ttl": config_enrollment_ttl,
+        "config_max_pending": config_max_pending,
         "machine_scope_get": machine_scope_get,
         "machine_scope_set": machine_scope_set,
         "machine_upgrade": machine_upgrade, "machine_restart": machine_restart,
         "packages_list": packages_list, "packages_upload": packages_upload,
         "packages_delete": packages_delete, "packages_download": packages_download,
-        "enroll_request": enroll_request,
     }
 
 
@@ -912,11 +1081,18 @@ code{background:#1e293b;padding:1px 5px;border-radius:4px;font-size:12px}
 </div>
 </main>
 <script>
-let OV=null, VIEW='table', REFRESH_TIMER=null;
+let OV=null, VIEW='table', REFRESH_TIMER=null, CSRF='';
+// 1.2.2: mọi API POST của dashboard cần CSRF token (header X-CSRF-Token).
+// Token lấy từ response /api/login hoặc cookie ms_csrf (không httponly).
+function readCsrfCookie(){ const m=document.cookie.match(/(?:^|; )ms_csrf=([^;]*)/); return m?decodeURIComponent(m[1]):''; }
 async function api(path, opts={}){
-  const r = await fetch(path, {headers:{'Content-Type':'application/json'}, ...opts});
+  const method=(opts.method||'GET').toUpperCase();
+  const headers={'Content-Type':'application/json', ...opts.headers};
+  if(method!=='GET'){ headers['X-CSRF-Token']=CSRF||readCsrfCookie(); }
+  const r = await fetch(path, {headers, ...opts});
   const t = await r.json().catch(()=>({}));
   if(r.status===401){ showLogin(); throw new Error('Chưa đăng nhập'); }
+  if(r.status===403 && t.error==='csrf'){ alert('Phiên đã hết hạn hoặc CSRF không hợp lệ, hãy đăng nhập lại.'); showLogin(); throw new Error('CSRF'); }
   if(!r.ok) throw new Error(t.error||('HTTP '+r.status));
   return t;
 }
@@ -924,7 +1100,7 @@ function showLogin(){ document.getElementById('loginBox').classList.remove('hidd
 function showApp(){ document.getElementById('loginBox').classList.add('hidden'); document.getElementById('app').classList.remove('hidden'); }
 async function doLogin(){
   const pw=document.getElementById('pw').value;
-  try{ await api('/api/login',{method:'POST',body:JSON.stringify({password:pw})}); document.getElementById('loginErr').textContent=''; showApp(); startAutoRefresh(); loadAll(); }
+  try{ const r=await api('/api/login',{method:'POST',body:JSON.stringify({password:pw})}); if(r.csrf_token) CSRF=r.csrf_token; document.getElementById('loginErr').textContent=''; showApp(); startAutoRefresh(); loadAll(); }
   catch(e){ document.getElementById('loginErr').textContent='Mật khẩu không đúng.'; }
 }
 async function doLogout(){ try{await api('/api/logout',{method:'POST',body:'{}'});}catch(e){} showLogin(); }
@@ -1029,7 +1205,10 @@ function diskCell(m){
 function machineNameCell(m){
   const s=m.stats||{};
   const sub=[s.hostname||'', s.user||''].filter(Boolean).join(' · ');
-  return `<b>${esc(m.name||m.machine_id)}</b><div class="small">${esc(sub)}${m.client_version?' · v'+esc(m.client_version):''}</div>`;
+  // 1.2.2: cảnh báo tên trùng — có thể là máy giả mạo tên máy thật.
+  const dup=(OV&&OV.duplicate_names||[]).some(n=>n.toLowerCase()===(m.name||'').toLowerCase());
+  const warn=dup?' <span class="badge bad" title="Đã có máy khác cùng tên này — kiểm tra kỹ trước khi duyệt">⚠ TRÙNG TÊN</span>':'';
+  return `<b>${esc(m.name||m.machine_id)}</b>${warn}<div class="small">${esc(sub)}${m.client_version?' · v'+esc(m.client_version):''}</div>`;
 }
 function renderTable(){
   const rows=filteredMachines();
@@ -1237,7 +1416,8 @@ async function uploadPackage(){
   fd.append('version',version); fd.append('note',document.getElementById('pkgNote').value);
   fd.append('requires_restart',document.getElementById('pkgRestart').checked?'true':'false');
   fd.append('file',file);
-  const r=await fetch('/api/packages',{method:'POST',body:fd});
+  // 1.2.2: upload gói cũng là POST nên cần CSRF token.
+  const r=await fetch('/api/packages',{method:'POST',body:fd,headers:{'X-CSRF-Token':CSRF||readCsrfCookie()}});
   if(!r.ok){ const t=await r.json().catch(()=>({})); alert('Upload lỗi: '+(t.error||r.status)); return; }
   alert('Đã upload gói '+version+'.'); loadPackages();
 }
@@ -1255,7 +1435,10 @@ async function setScope(id){
 }
 async function doUpgrade(id){
   const v=document.getElementById('upgradeVersion').value.trim();
-  try{ const r=await api('/api/machines/'+id+'/upgrade',{method:'POST',body:JSON.stringify({target_version:v||null})}); alert('Đã đặt bản đích '+r.target_version+(r.sent?' (đã gửi tới máy ngay).':' (máy offline, sẽ nhận khi nối lại).')); showMachine(id); }
+  // 1.2.2: đẩy bản mới chạy mã với quyền SYSTEM trên máy — hỏi lại
+  // admin trước khi đẩy (server cũng yêu cầu confirm:true).
+  if(!confirm('Đẩy bản '+(v||'mới nhất')+' lên máy này? Máy sẽ tự tải gói về và chạy mã với quyền SYSTEM. Chỉ đẩy khi chắc chắn gói đáng tin.')) return;
+  try{ const r=await api('/api/machines/'+id+'/upgrade',{method:'POST',body:JSON.stringify({target_version:v||null,confirm:true})}); alert('Đã đặt bản đích '+r.target_version+(r.sent?' (đã gửi tới máy ngay).':' (máy offline, sẽ nhận khi nối lại).')); showMachine(id); }
   catch(e){ alert('Lỗi: '+e.message); }
 }
 async function doRestart(id){

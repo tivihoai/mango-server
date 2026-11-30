@@ -1,7 +1,7 @@
 """Test tích hợp E2E 1.1 (chạy Server thật trên cổng local tạm).
 
 Luồng test (không cần máy Windows thật, không cần tunnel):
-1. Enroll máy giả BẰNG URL (/api/enroll-request, không cần mã) -> pending.
+1. Enroll máy giả bằng mã đăng ký (1.2.2: enroll URL không cần mã đã xóa) -> pending.
 2. Duyệt máy trên dashboard.
 3. Upload gói client 1.1.0 lên kho.
 4. Máy giả nối WS, heartbeat báo client_version 1.0.0 + allowed_tools.
@@ -154,6 +154,7 @@ class TestIntegration11(unittest.TestCase):
         c = httpx.Client(base_url=BASE, timeout=10, trust_env=False)
         r = c.post("/api/login", json={"password": "test-admin-password"})
         self.assertEqual(r.status_code, 200)
+        c.headers["X-CSRF-Token"] = r.json().get("csrf_token", "")
         return c
 
     def _mcp_call(self, token, name, arguments):
@@ -174,9 +175,12 @@ class TestIntegration11(unittest.TestCase):
 
     def test_full_flow_11(self):
         http = self._login()
-        # 1. Enroll bằng URL (không cần mã đăng ký).
-        r = httpx.post(f"{BASE}/api/enroll-request", trust_env=False, json={
-            "machine_name": "PC-11", "version": "0.14.2",
+        # 1. Enroll bằng mã đăng ký.
+        r = http.post("/api/enrollment", json={"label": "PC-11"})
+        self.assertEqual(r.status_code, 200)
+        token = r.json()["token"]
+        r = httpx.post(f"{BASE}/api/enroll", trust_env=False, json={
+            "enrollment_token": token, "machine_name": "PC-11", "version": "0.14.2",
             "client_version": "1.0.0",
             "allowed_tools": ["mango_status", "screenshot", "system_info"]},
             timeout=10)
@@ -231,7 +235,8 @@ class TestIntegration11(unittest.TestCase):
             self.assertTrue(machine.acks)
             self.assertIsNone(machine.acks[-1].get("desired_scope"))
             # 6. Nâng cấp: đặt bản đích -> máy nhận upgrade_available.
-            r = http.post(f"/api/machines/{machine_id}/upgrade", json={})
+            r = http.post(f"/api/machines/{machine_id}/upgrade",
+                          json={"confirm": True})
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.json()["target_version"], "1.1.0")
             self.assertTrue(r.json()["sent"])

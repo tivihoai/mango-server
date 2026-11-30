@@ -108,3 +108,49 @@ class TestAgentToken(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAdminPasswordScrypt(unittest.TestCase):
+    """Mat khau quan tri 1.2.2: scrypt co salt, toi thieu 12 ky tu,
+    hash SHA-256 cu van dang nhap duoc 1 lan roi tu nang cap."""
+
+    def test_password_stored_as_scrypt(self):
+        auth = _auth()
+        auth.set_admin_password("mat-khau-dai-123")
+        stored = auth.store.data["admin_password_sha256"]
+        self.assertTrue(stored.startswith("scrypt$"))
+        self.assertTrue(auth.verify_admin_password("mat-khau-dai-123"))
+        self.assertFalse(auth.verify_admin_password("mat-khau-dai-124"))
+        self.assertFalse(auth.verify_admin_password(""))
+
+    def test_11_chars_rejected_12_ok(self):
+        auth = _auth()
+        with self.assertRaises(ValueError):
+            auth.set_admin_password("12345678901")  # 11 ky tu
+        auth.set_admin_password("123456789012")  # 12 ky tu
+        self.assertTrue(auth.verify_admin_password("123456789012"))
+
+    def test_two_same_passwords_have_different_hashes(self):
+        # Salt ngau nhien: 2 lan dat cung mat khau cho hash khac nhau.
+        a1, a2 = _auth(), _auth()
+        a1.set_admin_password("cung-mot-mat-khau")
+        a2.set_admin_password("cung-mot-mat-khau")
+        self.assertNotEqual(a1.store.data["admin_password_sha256"],
+                            a2.store.data["admin_password_sha256"])
+        self.assertTrue(a1.verify_admin_password("cung-mot-mat-khau"))
+        self.assertTrue(a2.verify_admin_password("cung-mot-mat-khau"))
+
+    def test_legacy_sha256_rehashes_on_login(self):
+        # Mat khau cu (SHA-256, truoc 1.2.2) dang nhap duoc 1 lan roi
+        # tu nang cap len scrypt ngay sau do.
+        import hashlib
+        auth = _auth()
+        auth.store.data["admin_password_sha256"] = hashlib.sha256(
+            b"mat-khau-cu-123").hexdigest()
+        auth.store.save()
+        self.assertTrue(auth.verify_admin_password("mat-khau-cu-123"))
+        stored = auth.store.data["admin_password_sha256"]
+        self.assertTrue(stored.startswith("scrypt$"))
+        # Lan sau dang nhap bang hash scrypt moi van duoc.
+        self.assertTrue(auth.verify_admin_password("mat-khau-cu-123"))
+        self.assertFalse(auth.verify_admin_password("sai"))

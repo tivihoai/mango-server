@@ -13,16 +13,21 @@ va la entry duy nhat co default=True (khi danh sach khong rong).
 - user_remove: xoa user mac dinh thi user ke tiep (len index 0)
   thanh mac dinh.
 
-CANH BAO BAO MAT — MAT KHAU LUU PLAINTEXT TRONG CONFIG:
-- Password luu dang chu thuong trong config.json vi auto-logon BAT
-  BUOC can plaintext (registry DefaultPassword cung plaintext — day
-  la tradeoff da biet cua auto-logon Windows, khong co cach nao khac).
-- Ai doc duoc config.json (hoac co quyen admin tren may) deu thay
-  duoc mat khau cac tai khoan nay. Chi them user khi Quan tri vien chap nhan.
+CANH BAO BAO MAT — MAT KHAU TRONG CONFIG (2.2.1):
+- Password trong danh sach users duoc ma hoa bang DPAPI tren Windows
+  (luu dang "dpapi:<base64>", chi tai khoan/may do giai duoc) thay vi
+  plaintext nhu truoc. File cu plaintext van doc duoc (get_password
+  giai ma neu la dang DPAPI, giu nguyen neu la plaintext) va tu
+  migrate sang DPAPI khi client chay / khi co thao tac ghi user.
 - Mat khau KHONG BAO GIO duoc: tra ve qua user_list() / ket qua tool
   (chi username + is_default), ghi vao audit log (audit.summarize_args
   che khoa password), hay luu o dau khac ngoai config.json + registry
   DefaultPassword khi bat auto-logon.
+- NGOAI LE KHONG TRANG DUOC: khi bat auto-logon, Windows BAT BUOC
+  luu DefaultPassword plaintext trong registry (Winlogon doc no de tu
+  dang nhap) — do la thiet ke cua Windows, khong co cach nao khac.
+  Tat auto-logon (autologon.disable) se XOA DefaultPassword khoi
+  registry. Chi bat auto-logon khi Quan tri vien chap nhan tradeoff nay.
 - user_add tu choi mat khau trong (auto-logon mat khau trong khong
   chay tren Windows 10 — da kiem chung 8/11/2026).
 
@@ -30,6 +35,54 @@ Module nay chi thao tac tren list (thuan, de test); tang server.py
 lo viec doc/ghi config.json (config.save()).
 """
 from .errors import MangoError, invalid_args
+
+try:
+    from .dpapi import (decrypt_if_protected, is_available as
+                        _dpapi_available, is_protected, protect as
+                        _dpapi_protect)
+except Exception:  # dpapi chua co (ban cu) — chay kieu cu
+    _dpapi_available = lambda: False  # noqa: E731
+    _dpapi_protect = None
+    is_protected = lambda v: False  # noqa: E731
+
+    def decrypt_if_protected(value):
+        return value, False
+
+
+def _store_password(password: str) -> str:
+    """Ma hoa mat khau de luu (DPAPI tren Windows; plaintext tren may
+    khong co DPAPI — client that chi chay tren Windows)."""
+    if _dpapi_available() and _dpapi_protect is not None:
+        return _dpapi_protect(str(password))
+    return str(password)
+
+
+def get_password(entry) -> str:
+    """Mat khau that cua 1 entry (giai ma neu la dang DPAPI; giu nguyen
+    neu la plaintext cu). Dung o moi noi can mat khau that (auto-logon,
+    switch_user, launch agent) — KHONG doc entry["password"] truc tiep."""
+    if not entry:
+        return ""
+    value = entry.get("password", "") or ""
+    if not value:
+        return ""
+    plain, _was_protected = decrypt_if_protected(value)
+    return plain
+
+
+def migrate_passwords(users) -> int:
+    """Ma hoa cac mat khau plaintext cu trong danh sach sang DPAPI
+    (Windows). Tra so entry da migrate. Goi khi client khoi dong hoac
+    sau moi thao tac ghi user."""
+    if not _dpapi_available() or _dpapi_protect is None:
+        return 0
+    count = 0
+    for entry in users or []:
+        value = entry.get("password", "") or ""
+        if value and not is_protected(value):
+            entry["password"] = _dpapi_protect(value)
+            count += 1
+    return count
 
 
 def _norm(username):
@@ -111,9 +164,11 @@ def add(users, username, password):
             f"User '{name}' da co trong danh sach.",
             retryable=False,
         )
-    entry = {"username": name, "password": str(password), "default": False}
+    entry = {"username": name, "password": _store_password(password),
+             "default": False}
     users.append(entry)
     _sync_default_flags(users)
+    migrate_passwords(users)  # ma hoa ca cac entry plaintext cu (neu co)
     return {"index": len(users) - 1, "username": name,
             "is_default": (len(users) == 1)}
 
@@ -135,7 +190,8 @@ def set_password(users, username=None, index=None, password=None):
         raise invalid_args(
             "password khong duoc trong (can mat khau that de dang nhap)."
         )
-    entry["password"] = str(password)
+    entry["password"] = _store_password(password)
+    migrate_passwords(users)  # ma hoa ca cac entry plaintext cu (neu co)
     return {"index": idx, "username": entry.get("username"),
             "is_default": (idx == 0)}
 

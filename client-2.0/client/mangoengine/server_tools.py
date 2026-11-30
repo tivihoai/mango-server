@@ -18,7 +18,7 @@ import platform
 from . import autologon, core, gui, users
 from .errors import MangoError
 
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 
 
 def _users(config):
@@ -157,7 +157,7 @@ def auto_logon_enable(config, username=None, password=None):
         entry = users.find(user_list, username=username)
         if entry is not None:
             if not password:
-                password = entry.get("password")
+                password = users.get_password(entry)
                 source = "stored"
         elif not password:
             raise MangoError(
@@ -184,7 +184,7 @@ def auto_logon_enable(config, username=None, password=None):
             )
         username = default_user.get("username")
         if not password:
-            password = default_user.get("password")
+            password = users.get_password(default_user)
             source = "stored"
     out = autologon.enable(username, password)
     out["password_source"] = source
@@ -329,7 +329,7 @@ def switch_user(config, username, confirm_reboot=False):
             "message": "Chưa làm gì — gọi lại với confirm_reboot=true "
                        "để đặt auto-logon và khởi động lại máy thật.",
         }
-    autologon.enable(entry.get("username"), entry.get("password"))
+    autologon.enable(entry.get("username"), users.get_password(entry))
     reboot = core.run_command(config, "shutdown /r /t 5 /f",
                               timeout_seconds=30)
     return {

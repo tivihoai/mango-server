@@ -47,16 +47,16 @@ def main() -> int:
     password = os.environ.get("MANGO_ADMIN_PASSWORD", "")
     if auth.admin_password_set():
         if args.force:
-            if len(password) < 4:
-                print("ERROR: MANGO_ADMIN_PASSWORD missing or too short (min 4 chars).")
+            if len(password) < 12:
+                print("ERROR: MANGO_ADMIN_PASSWORD missing or too short (min 12 chars).")
                 return 1
             auth.set_admin_password(password)
             print("ADMIN_PASSWORD: replaced existing admin password.")
         else:
             print("ADMIN_PASSWORD: already set, kept existing password.")
     else:
-        if len(password) < 4:
-            print("ERROR: MANGO_ADMIN_PASSWORD missing or too short (min 4 chars).")
+        if len(password) < 12:
+            print("ERROR: MANGO_ADMIN_PASSWORD missing or too short (min 12 chars).")
             return 1
         auth.set_admin_password(password)
         print("ADMIN_PASSWORD: set.")

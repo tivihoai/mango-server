@@ -1,7 +1,7 @@
-# Mango Server 1.2.1 — Setup.exe
+# Mango Server 1.2.2 — Setup.exe
 
 File cai dat duy nhat cho may Windows moi: copy 1 file
-`MangoServer-Setup-1.2.1.exe` sang may do, nhap cong + thu muc data +
+`MangoServer-Setup-1.2.2.exe` sang may do, nhap cong + thu muc data +
 mat khau quan tri, bam **Cai dat**. Server tu chay lai sau khi may khoi
 dong (Scheduled Task `MangoServer`, SYSTEM, luc khoi dong) ma **khong
 can ai dang nhap** — khong dung shortcut Startup.
@@ -25,13 +25,13 @@ Mo PowerShell tai thu muc `server-setup` cua repo:
 powershell -ExecutionPolicy Bypass -File .\build_server_setup.ps1
 ```
 
-Ket qua: `MangoServer-Setup-1.2.1.exe` (+ SHA-256 in ra) va
-`MangoServer-1.2.1.zip` (goi server giu lai). Copy exe len Desktop máy client.
+Ket qua: `MangoServer-Setup-1.2.2.exe` (+ SHA-256 in ra) va
+`MangoServer-1.2.2.zip` (goi server giu lai). Copy exe len Desktop máy client.
 
-## Chế độ silent + debug (1.2.1)
+## Chế độ silent + debug (1.2.2)
 
 ```powershell
-MangoServer-Setup-1.2.1.exe /SILENT /PORT:8443 /DATADIR:C:\MangoMCPServer\data /ADMINPASSWORD:<mat-khau>
+MangoServer-Setup-1.2.2.exe /SILENT /PORT:8443 /DATADIR:C:\MangoMCPServer\data /ADMINPASSWORD:<mat-khau>
 ```
 
 Thiếu `/ADMINPASSWORD` thì sinh mật khẩu ngẫu nhiên và ghi vào
@@ -39,7 +39,7 @@ Thiếu `/ADMINPASSWORD` thì sinh mật khẩu ngẫu nhiên và ghi vào
 
 ### Gỡ lỗi chế độ silent
 
-Lỗi silent thoát mã 1 ở bản 1.2.0 đã được sửa ở bản 1.2.1 (nguyên nhân: tên
+Lỗi silent thoát mã 1 ở bản 1.2.0 đã được sửa ở bản 1.2.2 (nguyên nhân: tên
 biến trong script cài đặt trùng với biến hệ thống của PowerShell). Nếu chế
 độ silent vẫn lỗi ở bản mới, `MangoServerSetup.cs` ghi **log debug từng bước**
 ra `%TEMP%\MangoServer-silent-debug.txt`:
@@ -62,7 +62,7 @@ file creds (chứa token Agent nếu có) chỉ ghi khi mã thoát = 0.
 
 ## Cai tren may moi (quan tri vien / nguoi cai)
 
-1. Copy `MangoServer-Setup-1.2.1.exe` sang may moi, nhap dup (bam Yes
+1. Copy `MangoServer-Setup-1.2.2.exe` sang may moi, nhap dup (bam Yes
    neu hoi quyen Admin).
 2. Nhap **Cong** (mac dinh 8443), **Thu muc data** (mac dinh
    `C:\MangoMCPServer\data`), **Mat khau quan tri** (2 lan; de trong

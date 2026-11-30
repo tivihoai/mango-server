@@ -19,7 +19,7 @@ TOOL_GROUPS = {
         "mango_status", "system_info", "list_processes", "display_inventory",
         "list_windows", "screenshot", "screen_preview", "get_pixel_color",
         "clipboard_get_text", "list_directory", "read_text_file",
-        "search_files", "stat_file", "lock_status", "tunnel_info",
+        "search_files", "stat_file", "lock_status",
         "control_status", "user_list", "auto_logon_status",
         "ui_tree", "ui_find", "ui_get_text", "find_controls",
         "get_control_text", "desktop_status", "desktop_snapshot",
@@ -27,6 +27,7 @@ TOOL_GROUPS = {
         "desktop_list_windows", "desktop_clipboard_get", "find_text_on_screen",
         "read_window_text", "find_color_on_screen", "count_color_on_screen",
         "list_workflows",
+        # 1.2.2: tunnel_info da go cung Shell Tunnel (Client 2.2.1).
     },
     "control": {
         "mouse_move", "mouse_click", "mouse_drag", "mouse_path",
@@ -60,6 +61,10 @@ _TOOL_TO_GROUP = {}
 for _group, _tools in TOOL_GROUPS.items():
     for _tool in _tools:
         _TOOL_TO_GROUP[_tool] = _group
+
+# Tập hợp mọi tool server biết (1.2.2): dashboard dùng để chặn tool
+# lạ/đánh máy sai ngay từ server thay vì để máy mới báo lỗi.
+ALL_TOOLS = frozenset(_TOOL_TO_GROUP)
 
 
 def tool_group(tool: str) -> str:

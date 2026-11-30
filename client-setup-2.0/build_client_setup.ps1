@@ -1,21 +1,21 @@
-﻿# Build MangoClient-Setup-2.2.0.exe - CHAY TREN WINDOWS (PC1 hoac may build).
+﻿# Build MangoClient-Setup-2.2.1.exe - CHAY TREN WINDOWS (PC1 hoac may build).
 # Cach chay (mo PowerShell tai thu muc client-setup-2.0, quyen thuong la du):
 #   powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1
 #   powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -CustomHost
 #   powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -MangoMCPZip "C:\MangoMCP-Package\MangoMCP-0.14.2-win64-full.zip"
 #
 # Lam 3 viec:
-#  1. Dong goi client 2.2.0 (thu muc client-2.0/client/ + install_client.ps1 +
-#     uninstall_client.ps1) thanh MangoClient-2.2.0.zip (loai __pycache__).
+#  1. Dong goi client 2.2.1 (thu muc client-2.0/client/ + install_client.ps1 +
+#     uninstall_client.ps1) thanh MangoClient-2.2.1.zip (loai __pycache__).
 #  2. Bien dich MangoClientSetup.cs bang csc.exe (.NET Framework 4.0), nhung 2 zip
 #     lam resource (MangoMCPFull.zip + MangoClient.zip). Goi MangoMCP Full chi
 #     dung de lay thu muc python lam runtime + bin/agent-desktop.exe va
 #     app/MangoOverlay.exe (KHONG cai MangoMCP).
-#  3. Xuat MangoClient-Setup-2.2.0.exe + in SHA-256 de kiem chung.
+#  3. Xuat MangoClient-Setup-2.2.1.exe + in SHA-256 de kiem chung.
 #
-# Ban CustomHost (-CustomHost): cung code client 2.2.0, chi khac C# duoc
+# Ban CustomHost (-CustomHost): cung code client 2.2.1, chi khac C# duoc
 # bien dich voi /define:CUSTOM_HOST de hien them o nhap Server host/cong;
-# exe ra la MangoClient-Setup-2.2.0-CustomHost.exe. Ban chuan khong co 2 o
+# exe ra la MangoClient-Setup-2.2.1-CustomHost.exe. Ban chuan khong co 2 o
 # nay, C# truyen -ServerHost mac dinh de cai zero-input.
 #
 # ENCODING GUARD (2.1.8, sau dieu tra INVESTIGATION-215-217.md): file
@@ -42,7 +42,7 @@
 param(
     [string]$MangoMCPZip = "",
     [string]$OutDir = "",
-    [string]$Version = "2.2.0",
+    [string]$Version = "2.2.1",
     [switch]$CustomHost
 )
 $ErrorActionPreference = "Stop"

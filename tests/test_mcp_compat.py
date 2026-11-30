@@ -1,11 +1,13 @@
 """Test 1.1 — Tương thích MCP (§6.1): dùng client MCP chính thức
 (mcp SDK, streamablehttp_client) nối Server thật.
 
-- initialize trả serverInfo version 1.1.0
+- initialize trả serverInfo version 1.2.2
 - ping -> {}
-- tools/list có đủ 5 tool (3 cũ + machine_restart + machine_upgrade)
+- tools/list có đủ 4 tool (3 cũ + machine_restart; machine_upgrade
+  KHONG co tren MCP tu 1.2.2 — chi dashboard moi day nang cap)
 - machine_list gọi được qua SDK
-- machine_restart / machine_upgrade kiểm tra quyền admin + máy tồn tại
+- machine_restart kiểm tra quyền admin + máy tồn tại
+- machine_upgrade qua MCP bi chan (UPGRADE_REQUIRES_DASHBOARD)
 """
 import asyncio
 import json
@@ -91,7 +93,7 @@ class TestMcpCompat(unittest.TestCase):
                         res = await session.initialize()
                         return res
         res = asyncio.run(_raw())
-        self.assertEqual(res.serverInfo.version, "1.1.0")
+        self.assertEqual(res.serverInfo.version, "1.2.2")
         self.assertEqual(res.serverInfo.name, "Mango Server")
         self.assertEqual(res.protocolVersion, "2025-06-18")
 
@@ -102,8 +104,7 @@ class TestMcpCompat(unittest.TestCase):
             return [t.name for t in tools.tools]
         names = self._with_session(self.boss_token, _check)
         self.assertEqual(names, ["machine_list", "machine_status",
-                                 "machine_call", "machine_restart",
-                                 "machine_upgrade"])
+                                 "machine_call", "machine_restart"])
 
     def test_machine_list_via_sdk(self):
         async def _check(session):
@@ -132,24 +133,35 @@ class TestMcpCompat(unittest.TestCase):
         self.assertTrue(res.isError)
         self.assertIn("MACHINE_NOT_FOUND", self._tool_text(res))
 
-    def test_machine_upgrade_no_packages(self):
+    def test_machine_upgrade_not_on_mcp(self):
+        # 1.2.2: MCP KHONG duoc day nang cap — chi dashboard moi duoc
+        # (can admin xac nhan tay). Ca may khong ton tai lan may that
+        # deu tra UPGRADE_REQUIRES_DASHBOARD.
         async def _check(session):
             return await session.call_tool(
                 "machine_upgrade", {"machine_id": "mango_khong-co"})
         res = self._with_session(self.boss_token, _check)
-        # Máy không tồn tại -> lỗi trước khi kiểm tra kho gói.
         self.assertTrue(res.isError)
-        self.assertIn("MACHINE_NOT_FOUND", self._tool_text(res))
+        self.assertIn("UPGRADE_REQUIRES_DASHBOARD", self._tool_text(res))
 
-        # Tạo máy rồi gọi upgrade khi kho trống -> NO_PACKAGES.
-        r = httpx.post(f"{BASE}/api/enroll-request", trust_env=False,
-                       json={"machine_name": "PC-sdk"}, timeout=10)
+        # Enroll 1 may that bang ma dang ky roi goi upgrade qua MCP.
+        c = httpx.Client(base_url=BASE, timeout=10, trust_env=False)
+        r = c.post("/api/login", json={"password": "test-admin-password"})
+        self.assertEqual(r.status_code, 200)
+        c.headers["X-CSRF-Token"] = r.json().get("csrf_token", "")
+        r = c.post("/api/enrollment", json={"label": "may-sdk"})
+        self.assertEqual(r.status_code, 200)
+        r = httpx.post(f"{BASE}/api/enroll", trust_env=False, json={
+            "enrollment_token": r.json()["token"], "machine_name": "PC-sdk"},
+            timeout=10)
+        self.assertEqual(r.status_code, 200)
         mid = r.json()["machine_id"]
+
         async def _check2(session):
             return await session.call_tool("machine_upgrade", {"machine_id": mid})
         res = self._with_session(self.boss_token, _check2)
         self.assertTrue(res.isError)
-        self.assertIn("NO_PACKAGES", self._tool_text(res))
+        self.assertIn("UPGRADE_REQUIRES_DASHBOARD", self._tool_text(res))
 
     def test_mcp_requires_bearer_via_sdk(self):
         def _flatten(exc):
