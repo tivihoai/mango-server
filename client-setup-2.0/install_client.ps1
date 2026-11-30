@@ -1,4 +1,4 @@
-﻿# Cai dat Mango Client 2.1.9 len may con Windows.
+﻿# Cai dat Mango Client 2.2.0 len may con Windows.
 # Chay sau khi MangoClient-Setup.exe giai nen goi (hoac chay truc tiep):
 #   powershell -ExecutionPolicy Bypass -File .\install_client.ps1 `
 #     -MangoMCPDir "<thu muc goi MangoMCP Full da giai nen>" `
@@ -148,7 +148,7 @@ try { $uri = [System.Uri]$ServerUrl.Trim() } catch { Fail "Dia chi Server khong 
 $serverHost = $uri.Host
 $useTls = ($uri.Scheme -eq "https")
 if ($uri.IsDefaultPort) { $serverPort = if ($useTls) { 8443 } else { 80 } } else { $serverPort = $uri.Port }
-Write-Host "Mango Client 2.1.9 - cai dat cho may '$MachineName', Server $serverHost`:$serverPort (TLS: $useTls)"
+Write-Host "Mango Client 2.2.0 - cai dat cho may '$MachineName', Server $serverHost`:$serverPort (TLS: $useTls)"
 if ($GuiUser) { Write-Host "Tai khoan dieu khien giao dien se luu: $GuiUser (mat khau KHONG hien o day)" }
 
 $clientJsonPath = "$InstallDir\server-client.json"
@@ -478,7 +478,7 @@ if (Test-Path $logPath) {
 
 # ---------- 8. Dang ky Uninstall (hien trong Windows Uninstall) ----------
 Step "8/8 - Dang ky Mango Client trong Windows Uninstall"
-$clientVersion = "2.1.9"
+$clientVersion = "2.2.0"
 $initPy = "$InstallDir\mangoclient\__init__.py"
 if (Test-Path $initPy) {
     $m = Select-String -Path $initPy -Pattern 'VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
@@ -515,7 +515,7 @@ foreach ($base in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
 if (-not $regOK) { Warn "Khong dang ky duoc Uninstall - app se khong hien trong Windows Uninstall." }
 
 Write-Host ""
-Write-Host "=== XONG! Mango Client 2.1.9 da cai tren may nay ==="
+Write-Host "=== XONG! Mango Client 2.2.0 da cai tren may nay ==="
 Write-Host "Server        : $ServerUrl"
 Write-Host "Ten may       : $MachineName"
 Write-Host "Client        : $InstallDir"

@@ -240,16 +240,16 @@ class TestVersion21(unittest.TestCase):
         self.eng = DirectEngine(self.cfg)
 
     def test_control_status_reports_210(self):
-        """control_status 2.1 bao ban 2.1.9."""
+        """control_status 2.1 bao ban 2.2.0."""
         info, is_err = _call(self.eng, "control_status", {})
         self.assertFalse(is_err, info)
-        self.assertEqual(info.get("core_version"), "2.1.9")
-        self.assertEqual(info.get("client_version"), "2.1.9")
+        self.assertEqual(info.get("core_version"), "2.2.0")
+        self.assertEqual(info.get("client_version"), "2.2.0")
 
     def test_client_version_is_210(self):
-        """VERSION cua client la 2.1.9."""
+        """VERSION cua client la 2.2.0."""
         pkg, _cfg_mod = _load_mangoclient21()
-        self.assertEqual(pkg.VERSION, "2.1.9")
+        self.assertEqual(pkg.VERSION, "2.2.0")
 
     def test_dispatch_still_covers_100_server_tools(self):
         """Van du 100 tool Server + them config_set_user_password."""
