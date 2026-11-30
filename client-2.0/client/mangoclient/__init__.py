@@ -15,4 +15,4 @@ rời khỏi máy — không gửi lên Server, không đi qua WebSocket. File
 server-client.json chỉ chứa: địa chỉ Server, machine_id + secret của máy,
 danh sách tool Server được gọi, URL MCP local. Không có mật khẩu nào khác.
 """
-VERSION = "2.2.0"
+VERSION = "2.2.1"
