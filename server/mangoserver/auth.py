@@ -4,8 +4,9 @@
 trong auth.json; giá trị thô chỉ xuất hiện đúng 1 lần lúc tạo rồi đưa cho
 người giữ, Server không lưu lại:
 
-(a) Mật khẩu quản trị Server — Quản trị viên đặt, chỉ lưu hash. Dùng đăng nhập
-    dashboard và làm mọi việc quản trị.
+(a) Mật khẩu quản trị Server — Quản trị viên đặt, chỉ lưu hash scrypt
+    có salt (từ 1.2.2; hash SHA-256 cũ vẫn đăng nhập được 1 lần rồi tự
+    nâng cấp lên scrypt). Dùng đăng nhập dashboard và làm mọi việc quản trị.
 (b) Mã đăng ký (enrollment token) — dùng 1 lần, hạn ~24h, lưu hash.
     Máy mới dùng mã này đổi lấy credential máy bền vững; mã vô hiệu ngay
     sau khi dùng.
@@ -18,12 +19,17 @@ Không có hàm nào ở đây trả về secret/token thô đã lưu (vì khôn
 """
 import time
 
-from .security import hash_matches, new_machine_id, new_token, sha256
+from .security import (hash_matches, hash_password, new_machine_id,
+                       new_token, sha256, verify_password)
 
 ENROLLMENT_TTL_SECONDS = 24 * 3600  # mã đăng ký hết hạn sau 24 giờ (mặc định)
 ENROLLMENT_TTL_MIN_SECONDS = 60          # 1 phút
 ENROLLMENT_TTL_MAX_SECONDS = 30 * 24 * 3600  # 30 ngày
 MACHINE_SECRET_TTL_SECONDS = 0      # 0 = credential máy không hết hạn
+ADMIN_PASSWORD_MIN_LENGTH = 12     # 1.2.2: mật khẩu quản trị tối thiểu 12 ký tự
+MAX_PENDING_MACHINES_DEFAULT = 20   # 1.2.2: tối đa máy pending cùng lúc
+MAX_PENDING_MACHINES_MIN = 1
+MAX_PENDING_MACHINES_MAX = 1000
 
 
 def _now() -> int:
@@ -34,7 +40,8 @@ class AuthStore:
     """Quản lý mật khẩu quản trị + mã đăng ký + token Agent.
 
     `store` là JsonStore trỏ tới auth.json với cấu trúc:
-      {"admin_password_sha256": str,
+      {"admin_password_sha256": str,  # 1.2.2: thực ra là hash scrypt
+                                       # ("scrypt$..."); SHA-256 cũ vẫn đọc được
        "enrollment_tokens": [ {"token_sha256", "created_at", "expires_at",
                                "used": bool, "used_by": str|None, "label": str} ],
        "agent_tokens": [ {"id", "name", "token_sha256", "machines": [...],
@@ -47,17 +54,51 @@ class AuthStore:
 
     # ----- (a) Mật khẩu quản trị -----
     def admin_password_set(self) -> bool:
+        # 1.2.2: mật khẩu lưu bằng scrypt ("scrypt$...") hoặc SHA-256 cũ
+        # (64 ký tự hex, sẽ tự nâng cấp khi đăng nhập thành công).
         return bool(str(self.store.data.get("admin_password_sha256", "")).strip())
 
     def set_admin_password(self, password: str):
-        if not password or len(password) < 4:
-            raise ValueError("Mat khau quan tri phai co it nhat 4 ky tu")
-        self.store.data["admin_password_sha256"] = sha256(password)
+        """Đặt mật khẩu quản trị mới (tối thiểu 12 ký tự, lưu scrypt+salt).
+
+        Ghi đè cả hash SHA-256 cũ nếu có (đổi mật khẩu = nâng cấp hash).
+        """
+        if not password or len(password) < ADMIN_PASSWORD_MIN_LENGTH:
+            raise ValueError(
+                f"Mat khau quan tri phai co it nhat {ADMIN_PASSWORD_MIN_LENGTH} ky tu")
+        self.store.data["admin_password_sha256"] = hash_password(password)
         self.store.save()
 
     def verify_admin_password(self, password: str) -> bool:
         stored = str(self.store.data.get("admin_password_sha256", ""))
-        return hash_matches(password or "", stored)
+        ok, needs_rehash = verify_password(password or "", stored)
+        if ok and needs_rehash:
+            # Mật khẩu cũ (SHA-256) đăng nhập được 1 lần rồi tự nâng cấp
+            # lên scrypt ngay — không bắt Quản trị viên đổi tay.
+            self.store.data["admin_password_sha256"] = hash_password(password)
+            self.store.save()
+        return ok
+
+    # ----- Giới hạn máy pending (1.2.2) -----
+    def get_max_pending_machines(self) -> int:
+        """Số máy pending tối đa cùng lúc (mặc định 20)."""
+        try:
+            value = int(self.store.data.get("settings", {}).get(
+                "max_pending_machines", MAX_PENDING_MACHINES_DEFAULT))
+        except (TypeError, ValueError):
+            return MAX_PENDING_MACHINES_DEFAULT
+        if MAX_PENDING_MACHINES_MIN <= value <= MAX_PENDING_MACHINES_MAX:
+            return value
+        return MAX_PENDING_MACHINES_DEFAULT
+
+    def set_max_pending_machines(self, count: int):
+        """Đổi giới hạn máy pending (1..1000)."""
+        count = int(count)
+        if not MAX_PENDING_MACHINES_MIN <= count <= MAX_PENDING_MACHINES_MAX:
+            raise ValueError(
+                "Gioi han may pending phai tu 1 den 1000")
+        self.store.data.setdefault("settings", {})["max_pending_machines"] = count
+        self.store.save()
 
     # ----- (b) Mã đăng ký -----
     def get_enrollment_ttl(self) -> int:

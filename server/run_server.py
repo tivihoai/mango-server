@@ -81,7 +81,13 @@ def cmd_start(args) -> int:
     print("  WebSocket    : /ws")
     print("  Dashboard    : /dashboard")
     print("Nhan Ctrl+C de dung.")
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    # 1.2.2: proxy_headers=True để uvicorn tin X-Forwarded-For /
+    # X-Forwarded-Proto từ Cloudflare Tunnel (chỉ khi tunnel nối tới
+    # localhost — xem security.real_client_ip). Nhờ đó rate limiter
+    # thấy IP thật của client thay vì IP của tunnel, và cookie
+    # secure được đặt đúng khi truy cập qua HTTPS.
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info",
+                proxy_headers=True, forwarded_allow_ips="127.0.0.1")
     return 0
 
 

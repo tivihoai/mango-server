@@ -1,7 +1,7 @@
-# Mango Client 2.1.9 — Setup.exe
+# Mango Client 2.2.1 — Setup.exe
 
 File cài đặt duy nhất cho máy Windows mới: copy 1 file
-`MangoClient-Setup-2.1.9.exe` sang máy đó, nhập tài khoản + mật khẩu
+`MangoClient-Setup-2.2.1.exe` sang máy đó, nhập tài khoản + mật khẩu
 (dùng để điều khiển giao diện khi cần), bấm **Cài đặt**. Client chạy
 bằng SYSTEM lúc Windows khởi động nên điều khiển được bằng lệnh
 cmd/powershell ngay cả khi chưa ai đăng nhập. Máy sẽ hiện pending trên
@@ -34,15 +34,15 @@ Kết quả:
 
 | Lệnh | Exe ra |
 |---|---|
-| (không tham số) | `MangoClient-Setup-2.1.9.exe` |
-| `-CustomHost` | `MangoClient-Setup-2.1.9-CustomHost.exe` |
+| (không tham số) | `MangoClient-Setup-2.2.1.exe` |
+| `-CustomHost` | `MangoClient-Setup-2.2.1-CustomHost.exe` |
 
-Cả hai bản dùng **cùng code client 2.1.9** (cùng `MangoClient-2.1.9.zip`
+Cả hai bản dùng **cùng code client 2.2.1** (cùng `MangoClient-2.2.1.zip`
 nhúng trong exe); chỉ khác C# được biên dịch với `/define:CUSTOM_HOST`
 để hiện thêm 2 ô nhập. Kèm theo mỗi exe là SHA-256 in ra lúc build —
 ghi lại để đối chiếu.
 
-## Encoding guard + version guard + CustomHost guard (2.1.9, sau điều tra 2.1.5–2.1.7)
+## Encoding guard + version guard + CustomHost guard (2.2.1, sau điều tra 2.1.5–2.1.7)
 
 `build_client_setup.ps1` **dừng build ngay (throw)** nếu:
 
@@ -51,9 +51,9 @@ ghi lại để đối chiếu.
   hoặc `Parser::ParseFile()` báo lỗi. (Hồi quy 2.1.5: file nguồn trên
   PC1 bị ghi lại thành `\r\r\n`, CR=940/LF=470 — xem
   `INVESTIGATION-215-217.md`.)
-- Version yêu cầu (`-Version`, mặc định `2.2.0`) không khớp ở mọi chỗ:
+- Version yêu cầu (`-Version`, mặc định `2.2.1`) không khớp ở mọi chỗ:
   `VERSION` trong `mangoclient/__init__.py` và
-  `mangoengine/server_tools.py`, chuỗi `Mango Client 2.2.0` trong
+  `mangoengine/server_tools.py`, chuỗi `Mango Client 2.2.1` trong
   `MangoClientSetup.cs` và `install_client.ps1`, `$clientVersion`
   fallback trong `install_client.ps1`. (Lỗi 2.1.5: exe build-dir nhúng
   nhầm script 2.1.6.)
@@ -105,4 +105,4 @@ Dùng khi máy con cần enroll vào một Mango Server khác (vd Server test, S
 
 ## Trạng thái
 
-- Code 2.2.0 (chuẩn + CustomHost) trong repo; build trên PC1, test trên máy test trước khi phát hành (bản chuẩn cài zero-input, bản CustomHost nhập host tay + để trống host phải lỗi rõ ràng).
+- Code 2.2.1 (chuẩn + CustomHost) trong repo; build trên PC1, test trên máy test trước khi phát hành (bản chuẩn cài zero-input, bản CustomHost nhập host tay + để trống host phải lỗi rõ ràng).

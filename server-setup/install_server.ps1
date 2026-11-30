@@ -1,8 +1,8 @@
-﻿# Cai dat Mango Server 1.2.1 len may Windows.
+﻿# Cai dat Mango Server 1.2.2 len may Windows.
 # Chay sau khi MangoServer-Setup.exe giai nen goi (hoac chay truc tiep):
 #   powershell -ExecutionPolicy Bypass -File .\install_server.ps1 `
 #     -MangoMCPDir "<thu muc goi MangoMCP Full da giai nen>" `
-#     -ServerSrc "<thu muc code server 1.2.1>" `
+#     -ServerSrc "<thu muc code server 1.2.2>" `
 #     -Port 8443 -DataDir "C:\MangoMCPServer\data"
 # Mat khau quan tri truyen qua bien moi truong MANGO_ADMIN_PASSWORD (GUI
 # truyen xuong, khong nam tren dong lenh). Neu khong co bien nay thi doc
@@ -17,7 +17,7 @@
 #  2. Dung Server cu (neu co) + xoa Task cu (de nang cap tai cho).
 #     GIU NGUYEN thu muc data/ (registry/auth/audit/packages); neu data
 #     da co thi backup 1 ban truoc khi thay code.
-#  3. Copy code Server 1.2.1 vao C:\MangoMCPServer\server\.
+#  3. Copy code Server 1.2.2 vao C:\MangoMCPServer\server\.
 #  4. Kiem tra/cai thu vien: websockets + mcp + uvicorn (Server can).
 #  5. Ghi start_server.bat + server-config.json (port/data-dir da chon).
 #  6. Dat mat khau quan tri + tao token Agent (qua set_admin.py; KHONG
@@ -25,7 +25,7 @@
 #  7. Dang ky Scheduled Task MangoServer (SYSTEM, chay luc Windows khoi
 #     dong, "Run whether user is logged on or not", quyen cao nhat) de
 #     Server TU CHAY LAI sau khi may khoi dong ma KHONG can ai dang nhap.
-#  8. Chay Server lan dau + kiem tra /health tra version 1.2.1.
+#  8. Chay Server lan dau + kiem tra /health tra version 1.2.2.
 #  9. Dang ky Mango Server trong Windows Uninstall.
 #
 # Bao mat: script nay KHONG in mat khau/secret/bearer/token ra man hinh
@@ -58,10 +58,10 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 if ([string]::IsNullOrWhiteSpace($ServerSrc)) { $ServerSrc = Split-Path -Parent $MyInvocation.MyCommand.Path }
 if (-not (Test-Path "$ServerSrc\run_server.py")) {
-    Fail "Khong thay code Server 1.2.1 tai $ServerSrc (thieu run_server.py)."
+    Fail "Khong thay code Server 1.2.2 tai $ServerSrc (thieu run_server.py)."
 }
 if (-not (Test-Path "$ServerSrc\mangoserver\app.py")) {
-    Fail "Khong thay code Server 1.2.1 tai $ServerSrc (thieu mangoserver\app.py)."
+    Fail "Khong thay code Server 1.2.2 tai $ServerSrc (thieu mangoserver\app.py)."
 }
 if (-not (Test-Path "$ServerSrc\set_admin.py")) {
     Fail "Khong thay $ServerSrc\set_admin.py (can de dat mat khau quan tri khong tuong tac)."
@@ -70,7 +70,7 @@ if ($Port -lt 1 -or $Port -gt 65535) { Fail "Cong khong hop le: $Port (phai 1..6
 if ([string]::IsNullOrWhiteSpace($DataDir)) { $DataDir = "$InstallDir\data" }
 $serverDir = "$InstallDir\server"
 $tokenOutFile = Join-Path $env:TEMP "MangoServer-agent-token.txt"
-Write-Host "Mango Server 1.2.1 - cai dat vao $InstallDir (cong $Port, data $DataDir, host $BindHost)"
+Write-Host "Mango Server 1.2.2 - cai dat vao $InstallDir (cong $Port, data $DataDir, host $BindHost)"
 
 # Mat khau quan tri: uu tien bien moi truong (GUI truyen xuong); neu khong
 # co thi doc file tam cua che do silent roi xoa ngay. KHONG in ra log.
@@ -86,7 +86,7 @@ if ([string]::IsNullOrWhiteSpace($adminPassword)) {
 if ([string]::IsNullOrWhiteSpace($adminPassword)) {
     Fail "Thieu mat khau quan tri: GUI phai truyen MANGO_ADMIN_PASSWORD hoac ghi file tam truoc khi goi script nay."
 }
-if ($adminPassword.Length -lt 4) { Fail "Mat khau quan tri phai co it nhat 4 ky tu." }
+if ($adminPassword.Length -lt 12) { Fail "Mat khau quan tri phai co it nhat 12 ky tu." }
 
 $pyExe = ""
 $pywExe = ""
@@ -170,15 +170,28 @@ if (Test-Path $DataDir) {
     Ok "Da tao thu muc data moi: $DataDir"
 }
 
-# ---------- 3. Copy code Server 1.2.1 ----------
-Step "3/9 - Copy code Server 1.2.1 vao $serverDir"
+# ---------- 2b. Siet ACL thu muc cai dat + data (1.2.2) ----------
+# Data chua auth.json (hash mat khau admin), registry.json (hash secret
+# may) va signing_key.pem (khoa rieng ky goi nang cap) â€” chi SYSTEM
+# (Server chay) + Administrators duoc doc. /T ap dung cho ca file da co.
+foreach ($dir in @($InstallDir, $DataDir)) {
+    try {
+        $aclOut = & icacls $dir /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" /T 2>&1
+        if ($LASTEXITCODE -ne 0) { Warn "Khong siet duoc ACL $dir ($aclOut) - kiem tra tay." } else { Ok "Da siet ACL $dir (chi SYSTEM + Administrators)." }
+    } catch {
+        Warn "Khong siet duoc ACL $dir ($_) - kiem tra tay."
+    }
+}
+
+# ---------- 3. Copy code Server 1.2.2 ----------
+Step "3/9 - Copy code Server 1.2.2 vao $serverDir"
 New-Item -ItemType Directory -Force -Path $serverDir | Out-Null
 robocopy "$ServerSrc" "$serverDir" /E /XD __pycache__ /NFL /NDL /NJH /NJS /R:2 /W:2 | Out-Null
 if (-not (Test-Path "$serverDir\run_server.py")) { Fail "Copy Server that bai: khong thay $serverDir\run_server.py sau khi copy." }
 if (-not (Test-Path "$serverDir\mangoserver\app.py")) { Fail "Copy Server that bai: khong thay $serverDir\mangoserver\app.py sau khi copy." }
 if (-not (Test-Path "$serverDir\mangoserver\dashboard.py")) { Fail "Copy Server that bai: khong thay $serverDir\mangoserver\dashboard.py sau khi copy." }
 if (-not (Test-Path "$serverDir\set_admin.py")) { Fail "Copy Server that bai: khong thay $serverDir\set_admin.py sau khi copy." }
-Ok "Da copy Server 1.2.1 (run_server.py + mangoserver/ + set_admin.py)."
+Ok "Da copy Server 1.2.2 (run_server.py + mangoserver/ + set_admin.py)."
 
 # ---------- 4. Kiem tra/cai thu vien ----------
 Step "4/9 - Kiem tra thu vien (websockets + mcp + uvicorn)"
@@ -220,7 +233,7 @@ $batLines = @(
 [System.IO.File]::WriteAllLines($batPath, $batLines, (New-Object System.Text.UTF8Encoding $false))
 Ok "Da ghi $batPath"
 $cfgObj = New-Object PSObject -Property @{
-    version = "1.2.1"
+    version = "1.2.2"
     host = $BindHost
     port = $Port
     data_dir = $DataDir
@@ -294,7 +307,7 @@ for ($i = 1; $i -le 10; $i++) {
 if (-not $healthOk) {
     Warn "Server chua tra /health sau ~30 giay - co the khoi dong cham. Hay xem $InstallDir\server.log; neu khong co log, chay Task MangoServer bang tay de xem loi."
 } else {
-    Ok "Server 1.2.1 dang chay: $healthUrl"
+    Ok "Server 1.2.2 dang chay: $healthUrl"
 }
 
 # ---------- 9. Dang ky Uninstall (hien trong Windows Uninstall) ----------
@@ -308,13 +321,13 @@ foreach ($base in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
         $key = "$base\$uninstKey"
         New-Item -Path $key -Force | Out-Null
         Set-ItemProperty -Path $key -Name "DisplayName" -Value "Mango Server" -Force
-        Set-ItemProperty -Path $key -Name "DisplayVersion" -Value "1.2.1" -Force
+        Set-ItemProperty -Path $key -Name "DisplayVersion" -Value "1.2.2" -Force
         Set-ItemProperty -Path $key -Name "Publisher" -Value "Mango" -Force
         Set-ItemProperty -Path $key -Name "UninstallString" -Value $uninstExe -Force
         Set-ItemProperty -Path $key -Name "InstallLocation" -Value $InstallDir -Force
         Set-ItemProperty -Path $key -Name "NoModify" -Value 1 -Type DWord -Force
         Set-ItemProperty -Path $key -Name "NoRepair" -Value 1 -Type DWord -Force
-        Ok "Da dang ky Uninstall tai $key (ban 1.2.1)."
+        Ok "Da dang ky Uninstall tai $key (ban 1.2.2)."
         $regOK = $true
         break
     } catch {
@@ -324,7 +337,7 @@ foreach ($base in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
 if (-not $regOK) { Warn "Khong dang ky duoc Uninstall - app se khong hien trong Windows Uninstall." }
 
 Write-Host ""
-Write-Host "=== XONG! Mango Server 1.2.1 da cai tren may nay ==="
+Write-Host "=== XONG! Mango Server 1.2.2 da cai tren may nay ==="
 Write-Host "Dashboard     : http://${BindHost}:${Port}/dashboard"
 Write-Host "Health        : $healthUrl"
 Write-Host "Thu muc cai   : $InstallDir"

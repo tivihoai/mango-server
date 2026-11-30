@@ -1,4 +1,4 @@
-﻿# Go bo Mango Server 1.2.1 khoi may Windows.
+﻿# Go bo Mango Server 1.2.2 khoi may Windows.
 # Chay bang quyen Admin (tu xin neu chua co). Lam 4 viec:
 #  1. Dung + xoa Scheduled Task MangoServer (SYSTEM, chay luc khoi dong).
 #  2. Force-quit process Python dang chay run_server.py.
@@ -43,7 +43,7 @@ $serverDir = "$installDir\server"
 $dataDir = "$installDir\data"
 $taskName = "MangoServer"
 
-Write-Host "Go bo Mango Server 1.2.1 khoi may nay..."
+Write-Host "Go bo Mango Server 1.2.2 khoi may nay..."
 if (-not $RemoveData) { Write-Host "Giu lai thu muc data/ ($dataDir) - cai lai se thay lai may da enroll. Muon xoa het thi chay lai voi -RemoveData." }
 
 # ---------- 1. Dung + xoa Scheduled Task ----------
@@ -82,7 +82,7 @@ if ($killed -eq 0) { Ok "Khong thay process MangoServer nao dang chay." } else {
 Start-Sleep -Seconds 2
 
 # ---------- 3. Xoa file Server (giu data tru mac dinh) ----------
-Step "3/4 - Xoa file Server 1.2.1"
+Step "3/4 - Xoa file Server 1.2.2"
 foreach ($path in @($serverDir, "$installDir\python", "$installDir\start_server.bat", "$installDir\server-config.json", "$installDir\server.log")) {
     if (Test-Path $path) {
         try {
@@ -127,7 +127,7 @@ foreach ($base in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
 }
 
 Write-Host ""
-Write-Host "=== XONG! Da go bo Mango Server 1.2.1 ==="
+Write-Host "=== XONG! Da go bo Mango Server 1.2.2 ==="
 Write-Host "May con se hien offline (Server tren may nay da dung)."
 # Tu xoa file uninstaller nay o cuoi (chay nen bang cmd de thoat truoc khi xoa).
 $self = $PSCommandPath

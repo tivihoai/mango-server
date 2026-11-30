@@ -21,7 +21,10 @@ def _client():
 
 class TestConfigApi(unittest.TestCase):
     def _login(self, client, password="test-admin-password"):
-        return client.post("/api/login", json={"password": password})
+        r = client.post("/api/login", json={"password": password})
+        if r.status_code == 200:
+            client.headers["X-CSRF-Token"] = r.json().get("csrf_token", "")
+        return r
 
     def test_config_requires_login(self):
         client, _, _ = _client()
@@ -34,7 +37,7 @@ class TestConfigApi(unittest.TestCase):
         r = client.get("/api/config")
         self.assertEqual(r.status_code, 200)
         body = r.json()
-        self.assertEqual(body["version"], "1.2.1")
+        self.assertEqual(body["version"], "1.2.2")
         self.assertEqual(body["host"], "127.0.0.1")
         self.assertEqual(body["port"], 8443)
         self.assertEqual(body["data_dir"], tmp)

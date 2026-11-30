@@ -90,13 +90,20 @@ class TestConfigSetUserPassword(unittest.TestCase):
         self.eng = DirectEngine(self.cfg)
 
     def test_tool_in_dispatch_and_scope(self):
-        """config_set_user_password phai co trong dispatch + scope mac dinh."""
+        """config_set_user_password phai co trong dispatch NHUNG KHONG
+        con trong scope mac dinh 2.2.1 (admin tool, bat tay khi can)."""
         table = build_dispatch_table()
         self.assertIn("config_set_user_password", table)
         _pkg, cfg_mod = _load_mangoclient21()
-        self.assertIn("config_set_user_password",
-                      cfg_mod.DEFAULT_ALLOWED_TOOLS)
-        self.assertEqual(len(cfg_mod.DEFAULT_ALLOWED_TOOLS), 101)
+        self.assertNotIn("config_set_user_password",
+                         cfg_mod.DEFAULT_ALLOWED_TOOLS)
+        # Scope mac dinh thu hep: 62 tool (34 read + 28 control co ban).
+        self.assertEqual(len(cfg_mod.DEFAULT_ALLOWED_TOOLS), 62)
+        for dangerous in ("powershell", "run_command", "registry_set",
+                          "user_add", "write_text_file", "delete_file",
+                          "control_login", "switch_user",
+                          "auto_logon_enable", "tunnel_info"):
+            self.assertNotIn(dangerous, cfg_mod.DEFAULT_ALLOWED_TOOLS)
 
     def test_set_password_updates_config(self):
         """Doi mat khau: config luu mat khau moi, ket qua KHONG tra password."""
@@ -108,10 +115,12 @@ class TestConfigSetUserPassword(unittest.TestCase):
         self.assertTrue(info.get("updated"))
         self.assertNotIn("new-pass-123", json.dumps(info))
         self.assertNotIn("old-pass", json.dumps(info))
-        # Doc lai tu file: mat khau moi da luu.
+        # Doc lai tu file: mat khau moi da luu (doc qua get_password
+        # de giai ma DPAPI tren Windows; tren Linux van la plaintext).
+        from mangoengine import users as _users_mod
         fresh = EngineConfig.load_from(str(self.cfg.path))
         entry = fresh.data["users"][0]
-        self.assertEqual(entry.get("password"), "new-pass-123")
+        self.assertEqual(_users_mod.get_password(entry), "new-pass-123")
 
     def test_set_password_by_index(self):
         """Doi mat khau bang index (khong can username)."""
@@ -121,8 +130,10 @@ class TestConfigSetUserPassword(unittest.TestCase):
                              {"index": 1, "password": "p2-moi"})
         self.assertFalse(is_err, info)
         self.assertEqual(info.get("username"), "user2")
+        from mangoengine import users as _users_mod
         fresh = EngineConfig.load_from(str(self.cfg.path))
-        self.assertEqual(fresh.data["users"][1].get("password"), "p2-moi")
+        self.assertEqual(_users_mod.get_password(fresh.data["users"][1]),
+                         "p2-moi")
 
     def test_set_password_rejects_empty(self):
         """Mat khau moi trong bi tu choi."""
@@ -152,7 +163,8 @@ class TestConfigSetUserPassword(unittest.TestCase):
         out = users.set_password(lst, username="user2", password="p2-moi")
         self.assertEqual(out["username"], "user2")
         self.assertFalse(out["is_default"])
-        self.assertEqual(lst[1]["password"], "p2-moi")
+        # Doc qua get_password (giai ma DPAPI tren Windows).
+        self.assertEqual(users.get_password(lst[1]), "p2-moi")
         self.assertEqual(lst[0]["username"], "admin")  # thu tu khong doi
         with self.assertRaises(MangoError):
             users.set_password(lst, username="user2", password="")
@@ -240,29 +252,30 @@ class TestVersion21(unittest.TestCase):
         self.eng = DirectEngine(self.cfg)
 
     def test_control_status_reports_210(self):
-        """control_status 2.1 bao ban 2.2.0."""
+        """control_status 2.1 bao ban 2.2.1."""
         info, is_err = _call(self.eng, "control_status", {})
         self.assertFalse(is_err, info)
-        self.assertEqual(info.get("core_version"), "2.2.0")
-        self.assertEqual(info.get("client_version"), "2.2.0")
+        self.assertEqual(info.get("core_version"), "2.2.1")
+        self.assertEqual(info.get("client_version"), "2.2.1")
 
     def test_client_version_is_210(self):
-        """VERSION cua client la 2.2.0."""
+        """VERSION cua client la 2.2.1."""
         pkg, _cfg_mod = _load_mangoclient21()
-        self.assertEqual(pkg.VERSION, "2.2.0")
+        self.assertEqual(pkg.VERSION, "2.2.1")
 
     def test_dispatch_still_covers_100_server_tools(self):
-        """Van du 100 tool Server + them config_set_user_password."""
+        """Van du tool Server (99 — tunnel_info da go) + config_set_user_password."""
         from mangoserver.toolgroups import TOOL_GROUPS
         table = build_dispatch_table()
         all_tools = []
         for tools in TOOL_GROUPS.values():
             all_tools.extend(tools)
-        self.assertEqual(len(all_tools), 100)
+        self.assertEqual(len(all_tools), 99)
+        self.assertNotIn("tunnel_info", all_tools)
         missing = [t for t in all_tools if t not in table]
         self.assertEqual(missing, [], f"Thieu tool: {missing}")
         self.assertIn("config_set_user_password", table)
-        self.assertGreaterEqual(len(table), 101)
+        self.assertGreaterEqual(len(table), 100)
 
     def test_control_login_user_session(self):
         """control_login o session nguoi dung (Linux): da bat, khong can Agent."""

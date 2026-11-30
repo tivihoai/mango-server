@@ -20,8 +20,11 @@ VERSION = "0.14.2"
 # Controller khóa máy do server.main gán; None nghĩa là chưa bật chế độ khóa.
 LOCK_CONTROLLER = None
 
-# Controller Shell Tunnel do server.main gán; None nghĩa là tunnel chưa chạy
-# (tunnel tắt, asyncssh chưa cài, hoặc server chạy bản cũ không có tunnel).
+# Shell Tunnel DA GO (2.2.1): file mangoengine/tunnel.py (SSH server
+# vuot qua scopes/allowlist) da xoa khoi repo — Client 2.x khong dung
+# no (khong co gi gan TUNNEL_CONTROLLER). Bien nay giu lai de code cu
+# (neu co) khong vo ngay khi import; tunnel_status/tunnel_info ben
+# duoi luon bao "da go".
 TUNNEL_CONTROLLER = None
 
 # 0.14.0: Core (session 0) khong co LockController — trang thai khoa live
@@ -33,7 +36,7 @@ LOCK_STATE_PROVIDER = None
 # ----- Phan loai tool (0.14.0): can desktop -> chay trong Agent -----
 # Core (session 0, SYSTEM) chi chay tool KHONG can desktop: mango_status,
 # system_info, list_processes, file, run_command/powershell, registry,
-# terminate/kill process, save/list/delete workflow, tunnel, lock_status.
+# terminate/kill process, save/list/delete workflow, lock_status.
 # Moi tool can desktop (chup man hinh, chuot, ban phim, clipboard,
 # UIA/win32, desktop_*, snapshot, overlay, launch app, workflow CHAY)
 # deu nam o day: Core chi forward sang Agent qua IPC, chua control_login
@@ -132,47 +135,28 @@ def mango_status(config):
 
 
 def tunnel_status(config):
-    """Trang thai Shell Tunnel (0.11.0). Tool chi doc, luon dung duoc."""
-    if TUNNEL_CONTROLLER is not None:
-        return TUNNEL_CONTROLLER.status()
-    settings = config.tunnel_settings()
-    return {"enabled": settings["enabled"], "running": False,
-            "host": settings["host"], "port": settings["port"],
-            "shell": settings["shell"], "host_key_fingerprint": "",
-            "connections": 0, "started_at": 0, "paused_blocked": False,
-            "error": "", "note": "tunnel controller chua chay (server chua bat tunnel)"}
+    """Trang thai Shell Tunnel — DA GO khoi Client 2.x (2.2.1).
+
+    SSH server tunnel.py (co tinh vuot qua scopes/allowlist, khong co
+    gioi han dang nhap sai) da xoa khoi repo; khong con cach nao bat
+    tunnel len nua. Ham nay giu lai de tool tunnel_info (neu ai goi)
+    tra thong bao ro rang thay vi loi khong tim thay tool."""
+    return {"enabled": False, "running": False, "removed": True,
+            "host": "127.0.0.1", "port": 8768, "shell": "",
+            "host_key_fingerprint": "", "connections": 0, "started_at": 0,
+            "paused_blocked": False, "error": "",
+            "note": "Shell Tunnel da go khoi Client 2.x (2.2.1) vi vuot "
+                    "qua scopes/allowlist va khong co gioi han dang nhap sai."}
 
 
 def tunnel_info(config):
-    """Huong dan song ve Shell Tunnel (0.11.0) cho agent moi ket noi.
-
-    Tra trang thai truc tiep + cach ket noi SSH/SFTP bang credential
-    cua chinh client dang goi (username = App ID, password = Secret).
-    Agent doc tool nay la biet ngay co tunnel, khoi can hoi lai."""
-    st = tunnel_status(config)
-    host = st.get("host") or "127.0.0.1"
-    port = st.get("port") or 8768
+    """Thong bao Shell Tunnel da go (2.2.1)."""
     return {
-        **st,
-        "what": "Shell Tunnel: SSH server rieng chay cung tien trinh MangoMCP, "
-                "doc lap khoi tool MCP. Qua do agent co shell tuong tac "
-                "(cmd.exe tren Windows) + SFTP chuyen file, khong bi "
-                "gioi han boi scopes hay allowlist cua MCP.",
-        "auth": "SSH username = App ID cua client (dang mango_...), "
-                "password = Secret cua client do. KHONG dung mat khau chu.",
-        "examples": {
-            "ssh_shell": "ssh <AppID>@%s -p %d  (nhap Secret khi hoi password)" % (host, port),
-            "sftp": "sftp -P %d <AppID>@%s" % (port, host),
-            "scp_upload": "scp -P %d file_local <AppID>@%s:C:/duong/dan/dich" % (port, host),
-            "scp_download": "scp -P %d <AppID>@%s:C:/duong/dan/file ./file_local" % (port, host),
-        },
-        "notes": [
-            "Tunnel mac dinh TAT; chi mo khi chu may bat cong tac Shell Tunnel trong app cau hinh.",
-            "Moi ket noi, lenh exec, phien SFTP va thao tac file deu ghi vao audit.jsonl.",
-            "Khi che do khoa dang tam ngung (nguoi ngoi may vua mo khoa), shell/SFTP bi tu choi voi LOCK_PAUSED.",
-            "Lan dau ket noi, kiem tra host key fingerprint o tren de chong MITM; fingerprint doi la phai hoi chu may.",
-            "Canh bao: doi IP cua card mang dang chay tunnel se mat ket noi ngay; tranh doi dung card do.",
-        ],
+        **tunnel_status(config),
+        "what": "Shell Tunnel (SSH server rieng, vuot qua scopes/allowlist) "
+                "da go khoi Client 2.x tu 2.2.1. Khong con cach nao mo SSH "
+                "vao may qua Mango nua; dung Windows Remote Desktop / SSH "
+                "rieng cua may neu can.",
     }
 
 

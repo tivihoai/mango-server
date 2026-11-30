@@ -1,5 +1,5 @@
-// MangoServer-Setup.exe — File cai dat duy nhat cua Mango Server 1.2.1.
-// Cach dung tren may moi: chi can copy 1 file MangoServer-Setup-1.2.1.exe
+// MangoServer-Setup.exe — File cai dat duy nhat cua Mango Server 1.2.2.
+// Cach dung tren may moi: chi can copy 1 file MangoServer-Setup-1.2.2.exe
 // sang may do, nhap cong + thu muc data + mat khau quan tri, bam "Cai dat".
 // Server tu chay lai sau khi may khoi dong (Scheduled Task MangoServer,
 // SYSTEM, luc khoi dong) ma KHONG can ai dang nhap.
@@ -7,7 +7,7 @@
 // Co che: 2 goi zip duoc nhung san trong file exe duoi dang resource:
 //   - MangoMCPFull.zip : goi MangoMCP Full (chi lay thu muc python lam
 //     runtime, KHONG cai MangoMCP).
-//   - MangoServer.zip  : goi server 1.2.1 (run_server.py + init_server.py
+//   - MangoServer.zip  : goi server 1.2.2 (run_server.py + init_server.py
 //     + start_server.bat + mangoserver/ + install_server.ps1 +
 //     uninstall_server.ps1 + set_admin.py).
 // Khi chay, app giai nen goi ra thu muc tam, roi chay install_server.ps1:
@@ -18,7 +18,7 @@
 // mat khau hay token that.
 //
 // Che do silent (de cai tu dong / kiem thu tren may test):
-//   MangoServer-Setup-1.2.1.exe /SILENT /PORT:8443
+//   MangoServer-Setup-1.2.2.exe /SILENT /PORT:8443
 //     /DATADIR:C:\MangoMCPServer\data /ADMINPASSWORD:<mat-khau>
 // Neu thieu /ADMINPASSWORD o che do silent thi sinh mat khau ngau nhien
 // va ghi vao %TEMP%\MangoServer-install-creds.txt (cung voi token Agent
@@ -149,7 +149,7 @@ namespace MangoServerSetup
                 if (code == 0)
                 {
                     var sb = new StringBuilder();
-                    sb.AppendLine("Mango Server 1.2.1 - cai dat xong (silent).");
+                    sb.AppendLine("Mango Server 1.2.2 - cai dat xong (silent).");
                     sb.AppendLine("Dashboard: http://127.0.0.1:" + port + "/dashboard");
                     sb.AppendLine("Data: " + dataDir);
                     if (generated)
@@ -351,7 +351,7 @@ namespace MangoServerSetup
 
         public SetupForm()
         {
-            Text = "Mango Server 1.2.1 — Cai dat Server";
+            Text = "Mango Server 1.2.2 — Cai dat Server";
             Width = 560; Height = 560;
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -363,7 +363,7 @@ namespace MangoServerSetup
             logo.Image = MangoBitmap(56);
             logo.SizeMode = PictureBoxSizeMode.StretchImage;
             logo.Left = 24; logo.Top = 20; logo.Width = 56; logo.Height = 56;
-            var title = new Label { Text = "Mango Server 1.2.1", Font = new Font("Segoe UI", 18, FontStyle.Bold), Left = 92, Top = 22, AutoSize = true };
+            var title = new Label { Text = "Mango Server 1.2.2", Font = new Font("Segoe UI", 18, FontStyle.Bold), Left = 92, Top = 22, AutoSize = true };
             var sub = new Label { Text = "Server quan ly may Windows — tu chay lai sau khi khoi dong", Font = new Font("Segoe UI", 10), ForeColor = Color.FromArgb(107, 114, 128), Left = 92, Top = 56, Width = 440, Height = 20 };
             var desc = new Label
             {
@@ -471,9 +471,9 @@ namespace MangoServerSetup
                 pass = InstallerCore.RandomPassword(16);
                 generated = true;
             }
-            else if (pass.Length < 4)
+            else if (pass.Length < 12)
             {
-                MessageBox.Show("Mat khau quan tri phai co it nhat 4 ky tu.", "Mango Server — Mat khau ngan", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Mat khau quan tri phai co it nhat 12 ky tu.", "Mango Server — Mat khau ngan", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             SetBusy(true);
@@ -512,11 +512,11 @@ namespace MangoServerSetup
                 // Thanh cong: hien thong tin 1 lan (mat khau neu sinh ngau
                 // nhien + token Agent neu tao moi). Khong tu dong dong cua
                 // so — nguoi cai can thoi gian chep lai.
-                _status.Text = "Cai dat Mango Server 1.2.1 xong!";
+                _status.Text = "Cai dat Mango Server 1.2.2 xong!";
                 _installBtn.Enabled = false; _cancelBtn.Enabled = false;
                 Application.DoEvents();
                 var sb = new StringBuilder();
-                sb.AppendLine("Cai dat Mango Server 1.2.1 xong!");
+                sb.AppendLine("Cai dat Mango Server 1.2.2 xong!");
                 sb.AppendLine();
                 sb.AppendLine("Dashboard: http://127.0.0.1:" + port + "/dashboard");
                 sb.AppendLine("Thu muc data: " + dataDir);

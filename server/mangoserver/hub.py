@@ -23,6 +23,10 @@ import json
 import time
 
 CALL_TIMEOUT_SECONDS = 60.0
+# 1.2.2: kết quả máy trả về tối đa 5 MB (JSON). Máy bị chiếm có thể bơm
+# dữ liệu giả/khổng lồ vào context của agent — cắt ở đây, đồng thời
+# agent phải coi kết quả tool là dữ liệu không tin được.
+MAX_RESULT_BYTES = 5 * 1024 * 1024
 
 
 class CallError(Exception):
@@ -44,6 +48,9 @@ class MachineHub:
         self._lock = asyncio.Lock()
 
     async def register(self, machine_id: str, websocket) -> None:
+        # NOTE (1.2.2, R1): 1 machine_id chỉ có 1 kết nối. Ai có secret
+        # của máy sẽ đá kết nối thật ra — đó là lý do secret phải được
+        # bảo vệ (DPAPI trên máy, xoay định kỳ) và enroll phải có mã.
         async with self._lock:
             old = self._connections.get(machine_id)
             if old is not None and old is not websocket:
@@ -87,12 +94,16 @@ class MachineHub:
 
     async def send_upgrade_available(self, machine_id: str, version: str,
                                      sha256: str, size: int,
-                                     requires_restart: bool = False) -> bool:
-        """Báo client có gói nâng cấp (§4.2 bước 2)."""
+                                     requires_restart: bool = False,
+                                     signature: str = "") -> bool:
+        """Báo client có gói nâng cấp (§4.2 bước 2). 1.2.2: kèm chữ ký
+        Ed25519 của gói (signature rỗng = gói cũ chưa ký — client sẽ
+        từ chối nếu gói có chữ ký mà thiếu/bị sai)."""
         return await self._send(machine_id, {
             "type": "upgrade_available", "version": version,
             "sha256": sha256, "size": int(size),
-            "requires_restart": bool(requires_restart)})
+            "requires_restart": bool(requires_restart),
+            "signature": signature or ""})
 
     async def send_restart(self, machine_id: str, delay_seconds: int = 60) -> bool:
         """Bảo client khởi động lại máy sau `delay_seconds` (§4.5)."""
@@ -122,6 +133,16 @@ class MachineHub:
         except asyncio.TimeoutError:
             self._pending.pop(call_id, None)
             raise CallError("CALL_TIMEOUT", f"May khong tra loi trong {timeout:g}s")
+        # 1.2.2: cắt kết quả quá lớn (máy bị chiếm bơm dữ liệu vào
+        # context agent). Trả lỗi thay vì chuyển tiếp.
+        try:
+            size = len(json.dumps(result, ensure_ascii=False).encode("utf-8"))
+        except (TypeError, ValueError):
+            size = 0
+        if size > MAX_RESULT_BYTES:
+            raise CallError(
+                "RESULT_TOO_LARGE",
+                f"Ket qua may tra ve qua lon ({size} bytes, toi da {MAX_RESULT_BYTES})")
         return result
 
     def handle_result(self, message: dict) -> bool:

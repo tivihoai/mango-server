@@ -282,6 +282,10 @@ class MachineMonitor:
         online = sum(1 for r in rows if r["online"])
         return {
             "machines": rows,
+            # 1.2.2: tên máy bị trùng (cảnh báo duyệt nhầm máy giả).
+            "duplicate_names": (self.registry.duplicate_names()
+                                if hasattr(self.registry, "duplicate_names") else []),
+            "pending_count": sum(1 for r in rows if r["status"] == "pending"),
             "counts": {
                 "total": total,
                 "online": online,

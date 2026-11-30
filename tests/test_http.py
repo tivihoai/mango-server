@@ -37,7 +37,7 @@ class TestMcpHttp(unittest.TestCase):
         r = client.get("/health")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["status"], "ok")
-        self.assertEqual(r.json()["version"], "1.2.1")
+        self.assertEqual(r.json()["version"], "1.2.2")
 
     def test_mcp_requires_bearer(self):
         client, _, _ = _client()
@@ -57,8 +57,9 @@ class TestMcpHttp(unittest.TestCase):
         self.assertEqual(body["result"]["protocolVersion"], "2025-06-18")
         r = _mcp(client, token, "tools/list", req_id=2)
         names = [t["name"] for t in r.json()["result"]["tools"]]
+        # 1.2.2: machine_upgrade KHONG co tren MCP (chi dashboard moi day nang cap).
         self.assertEqual(names, ["machine_list", "machine_status", "machine_call",
-                                  "machine_restart", "machine_upgrade"])
+                                  "machine_restart"])
 
     def test_machine_list_empty_then_enrolled(self):
         client, token, _ = _client()
@@ -82,7 +83,10 @@ class TestMcpHttp(unittest.TestCase):
 
 class TestDashboardHttp(unittest.TestCase):
     def _login(self, client, password="test-admin-password"):
-        return client.post("/api/login", json={"password": password})
+        r = client.post("/api/login", json={"password": password})
+        if r.status_code == 200:
+            client.headers["X-CSRF-Token"] = r.json().get("csrf_token", "")
+        return r
 
     def test_login_wrong_then_right(self):
         client, _, _ = _client()

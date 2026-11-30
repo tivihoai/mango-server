@@ -45,7 +45,12 @@ def _upload(client, version, data=FAKE_ZIP, filename=None, **extra):
 
 
 def _enroll_request(client, name="may-01"):
-    r = client.post("/api/enroll-request", json={"machine_name": name})
+    # 1.2.2: enroll bang ma dang ky (duong enroll URL khong can ma da xoa).
+    r = client.post("/api/enrollment", json={"label": name})
+    assert r.status_code == 200, r.text[:200]
+    token = r.json()["token"]
+    r = client.post("/api/enroll", json={"enrollment_token": token,
+                                         "machine_name": name})
     assert r.status_code == 200, r.text[:200]
     return r.json()["machine_id"], r.json()["secret"]
 
@@ -104,7 +109,9 @@ class TestPackageStore(unittest.TestCase):
 
 class TestPackagesApi(unittest.TestCase):
     def _login(self, client):
-        client.post("/api/login", json={"password": "test-admin-password"})
+        r = client.post("/api/login", json={"password": "test-admin-password"})
+        if r.status_code == 200:
+            client.headers["X-CSRF-Token"] = r.json().get("csrf_token", "")
 
     def test_packages_requires_login(self):
         client, _ = _client()
@@ -182,21 +189,28 @@ class TestPackagesApi(unittest.TestCase):
 
 class TestUpgradeApi(unittest.TestCase):
     def _login(self, client):
-        client.post("/api/login", json={"password": "test-admin-password"})
+        r = client.post("/api/login", json={"password": "test-admin-password"})
+        if r.status_code == 200:
+            client.headers["X-CSRF-Token"] = r.json().get("csrf_token", "")
 
     def test_upgrade_requires_login_and_machine(self):
         client, _ = _client()
         r = client.post("/api/machines/mango_khong-co/upgrade", json={})
         self.assertEqual(r.status_code, 401)
         self._login(client)
+        # Chua xac nhan tay -> 400.
         r = client.post("/api/machines/mango_khong-co/upgrade", json={})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("confirm", r.text)
+        r = client.post("/api/machines/mango_khong-co/upgrade",
+                        json={"confirm": True})
         self.assertEqual(r.status_code, 404)
 
     def test_upgrade_no_packages(self):
         client, _ = _client()
         self._login(client)
         mid, _ = _enroll_request(client)
-        r = client.post(f"/api/machines/{mid}/upgrade", json={})
+        r = client.post(f"/api/machines/{mid}/upgrade", json={"confirm": True})
         self.assertEqual(r.status_code, 400)
         self.assertIn("NO_PACKAGES", r.text)
 
@@ -207,25 +221,27 @@ class TestUpgradeApi(unittest.TestCase):
         _upload(client, "1.1.0")
         mid, _ = _enroll_request(client)
         # Mặc định = gói mới nhất, máy offline nên sent=false.
-        r = client.post(f"/api/machines/{mid}/upgrade", json={})
+        r = client.post(f"/api/machines/{mid}/upgrade", json={"confirm": True})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["target_version"], "1.1.0")
         self.assertFalse(r.json()["sent"])
         self.assertEqual(app.state.registry.get(mid)["target_version"], "1.1.0")
         # Chỉ định bản cũ hơn vẫn được.
         r = client.post(f"/api/machines/{mid}/upgrade",
-                        json={"target_version": "1.0.0"})
+                        json={"target_version": "1.0.0", "confirm": True})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["target_version"], "1.0.0")
         # Bản không có trong kho -> 404.
         r = client.post(f"/api/machines/{mid}/upgrade",
-                        json={"target_version": "9.9.9"})
+                        json={"target_version": "9.9.9", "confirm": True})
         self.assertEqual(r.status_code, 404)
 
 
 class TestRestartApi(unittest.TestCase):
     def _login(self, client):
-        client.post("/api/login", json={"password": "test-admin-password"})
+        r = client.post("/api/login", json={"password": "test-admin-password"})
+        if r.status_code == 200:
+            client.headers["X-CSRF-Token"] = r.json().get("csrf_token", "")
 
     def test_restart_validation(self):
         client, _ = _client()

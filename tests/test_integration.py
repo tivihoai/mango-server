@@ -137,6 +137,7 @@ class TestIntegration(unittest.TestCase):
         c = httpx.Client(base_url=BASE, timeout=10, trust_env=False)
         r = c.post("/api/login", json={"password": "test-admin-password"})
         self.assertEqual(r.status_code, 200)
+        c.headers["X-CSRF-Token"] = r.json().get("csrf_token", "")
         return c
 
     def test_full_flow(self):

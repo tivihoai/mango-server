@@ -69,10 +69,10 @@ except where a test file says otherwise.
 On Windows, in PowerShell, from the `server-setup/` folder:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build_server_setup.ps1 -Version "1.2.1"
+powershell -ExecutionPolicy Bypass -File .\build_server_setup.ps1 -Version "1.2.2"
 ```
 
-- Produces `MangoServer-Setup-1.2.1.exe` (plus `MangoServer-1.2.1.zip`,
+- Produces `MangoServer-Setup-1.2.2.exe` (plus `MangoServer-1.2.2.zip`,
   the server package).
 - The build verifies the version string is consistent everywhere,
   checks the installer scripts' encoding, compiles the C# GUI with
@@ -86,15 +86,15 @@ On Windows, in PowerShell, from the `client-setup-2.0/` folder:
 
 ```powershell
 # Standard variant (bakes in the default server host)
-powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -Version "2.1.9"
+powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -Version "2.2.1"
 
 # Custom Host variant (the user enters the server host at install time)
-powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -Version "2.1.9" -CustomHost
+powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -Version "2.2.1" -CustomHost
 ```
 
-- Produces `MangoClient-Setup-2.1.9.exe` (standard) or
-  `MangoClient-Setup-2.1.9-CustomHost.exe`, plus the client package
-  `MangoClient-2.1.9.zip` (upload this zip to the server's package
+- Produces `MangoClient-Setup-2.2.1.exe` (standard) or
+  `MangoClient-Setup-2.2.1-CustomHost.exe`, plus the client package
+  `MangoClient-2.2.1.zip` (upload this zip to the server's package
   store on the dashboard to enable remote upgrades).
 - Build guards (the build **fails loudly** instead of shipping a bad
   exe):

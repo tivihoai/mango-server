@@ -17,9 +17,12 @@ lưu riêng.
 """
 import time
 
-from .security import sha256
+from .security import hash_matches, sha256
 
 HEARTBEAT_TIMEOUT_SECONDS = 90  # quá 90s không heartbeat => offline
+# Secret cũ vẫn dùng được trong 24h sau khi xoay, để máy đang chạy
+# kịp lấy secret mới (1.2.2). Hết grace thì secret cũ chết hẳn.
+ROTATED_SECRET_GRACE_SECONDS = 24 * 3600
 
 
 def _now() -> int:
@@ -56,6 +59,15 @@ class Registry:
             "upgrade_status": "",
             "upgrade_status_at": 0,
             "last_seen_scope_at": 0,
+            # Field 1.2.2: xoay secret (R3). secret_created_at dùng để
+            # client tự xoay định kỳ (90 ngày); previous_* giữ secret cũ
+            # trong grace 24h để máy kịp lấy secret mới; rotation_required
+            # = admin vừa bấm xoay trên dashboard, máy phải tự xoay khi nối lại.
+            "credential_created_at": now,
+            "credential_rotated_at": 0,
+            "previous_secret_sha256": "",
+            "previous_secret_expires_at": 0,
+            "rotation_required": False,
         }
         self._machines()[machine_id] = rec
         self.store.save()
@@ -68,15 +80,34 @@ class Registry:
         """Kiểm tra credential máy. Trả bản ghi nếu đúng secret và chưa bị
         thu hồi; ngược lại None. Máy pending/rejected vẫn xác thực được
         (để gửi heartbeat và hiện trong dashboard) nhưng không được gọi
-        machine_call cho tới khi approved."""
+        machine_call cho tới khi approved. So sánh bằng compare_digest
+        (chống timing attack, 1.2.2). Chỉ chấp nhận secret hiện tại;
+        muốn cả secret cũ trong grace thì dùng verify_machine_grace."""
         rec = self._machines().get(machine_id)
         if not rec or not secret:
             return None
         if rec.get("status") == "revoked":
             return None
-        if sha256(secret) != str(rec.get("secret_sha256", "")):
+        if not hash_matches(secret, str(rec.get("secret_sha256", ""))):
             return None
         return rec
+
+    def verify_machine_grace(self, machine_id: str, secret: str):
+        """Như verify_machine, nhưng chấp nhận cả secret cũ trong 24h
+        sau khi xoay (để máy kịp lấy secret mới). Trả (bản ghi,
+        via_previous: bool) hoặc (None, False)."""
+        rec = self._machines().get(machine_id)
+        if not rec or not secret:
+            return None, False
+        if rec.get("status") == "revoked":
+            return None, False
+        if hash_matches(secret, str(rec.get("secret_sha256", ""))):
+            return rec, False
+        prev = str(rec.get("previous_secret_sha256", ""))
+        if (prev and _now() <= int(rec.get("previous_secret_expires_at", 0))
+                and hash_matches(secret, prev)):
+            return rec, True
+        return None, False
 
     def update_reported(self, machine_id: str, client_version=None,
                         allowed_tools=None):
@@ -198,13 +229,54 @@ class Registry:
         return True
 
     def rotate_secret(self, machine_id: str, new_secret: str) -> bool:
-        """Xoay secret của máy (credential cũ hết hiệu lực ngay)."""
+        """Xoay secret của máy (1.2.2).
+
+        Secret cũ KHÔNG chết ngay: nó còn hiệu lực trong grace 24h để
+        máy đang chạy kịp lấy secret mới (xem verify_machine_grace).
+        Đặt rotation_required=True để client biết phải tự xoay khi nối
+        lại. Trả False nếu không tìm thấy máy."""
         rec = self._machines().get(machine_id)
         if not rec:
             return False
+        now = _now()
+        rec["previous_secret_sha256"] = str(rec.get("secret_sha256", ""))
+        rec["previous_secret_expires_at"] = now + ROTATED_SECRET_GRACE_SECONDS
         rec["secret_sha256"] = sha256(new_secret)
+        rec["credential_rotated_at"] = now
+        rec["rotation_required"] = True
         self.store.save()
         return True
+
+    def complete_rotation(self, machine_id: str) -> bool:
+        """Máy đã lấy secret mới xong: tắt cờ rotation_required và xóa
+        secret cũ (hết grace sớm). Trả False nếu không tìm thấy máy."""
+        rec = self._machines().get(machine_id)
+        if not rec:
+            return False
+        rec["rotation_required"] = False
+        rec["previous_secret_sha256"] = ""
+        rec["previous_secret_expires_at"] = 0
+        self.store.save()
+        return True
+
+    def pending_count(self) -> int:
+        """Số máy đang ở trạng thái pending (dùng chặn enroll ồ ạt)."""
+        return sum(1 for r in self._machines().values()
+                   if r.get("status") == "pending")
+
+    def duplicate_names(self):
+        """Tên máy bị trùng (không phân biệt hoa/thường): trả danh sách
+        tên (dạng tên đầu tiên gặp) có từ 2 máy trở lên — dashboard dùng
+        để cảnh báo admin khỏi duyệt nhầm máy giả (R1)."""
+        seen = {}
+        for rec in self._machines().values():
+            name = str(rec.get("name", "")).strip()
+            if not name:
+                continue
+            key = name.lower()
+            seen.setdefault(key, (name, 0))
+            seen[key] = (seen[key][0], seen[key][1] + 1)
+        return [name for name, count in seen.values() if count >= 2]
 
     def delete(self, machine_id: str) -> bool:
         if machine_id in self._machines():
@@ -245,6 +317,10 @@ class Registry:
             "upgrade_status": rec.get("upgrade_status", ""),
             "upgrade_status_at": rec.get("upgrade_status_at", 0),
             "last_seen_scope_at": rec.get("last_seen_scope_at", 0),
+            # Field 1.2.2 (xoay secret) — không bao giờ chứa secret/hash.
+            "credential_created_at": rec.get("credential_created_at", 0),
+            "credential_rotated_at": rec.get("credential_rotated_at", 0),
+            "rotation_required": bool(rec.get("rotation_required", False)),
         }
 
     def list_public(self):

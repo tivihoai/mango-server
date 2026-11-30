@@ -120,7 +120,7 @@ class GuiRouter:
             # Chua ai dang nhap: dung tai khoan/mat khau DA LUU.
             user_list = self.config.data.get("users", []) or []
             entry = users.get_default(user_list)
-            if entry is None or not entry.get("password"):
+            if entry is None or not users.get_password(entry):
                 raise MangoError(
                     "NO_SESSION",
                     "Chua ai dang nhap tai may va chua co tai khoan/mat khau "
@@ -130,7 +130,7 @@ class GuiRouter:
                 )
             method = "logon"
             launched = session.launch_as_user(
-                entry.get("username"), entry.get("password"), command, cwd=cwd)
+                entry.get("username"), users.get_password(entry), command, cwd=cwd)
         self._launch_info = {"method": method, "launched": launched}
         if not self._router.wait_for_agent(timeout):
             raise MangoError(

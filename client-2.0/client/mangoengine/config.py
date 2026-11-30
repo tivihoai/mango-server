@@ -230,7 +230,10 @@ class Config:
         self.data.setdefault("lock", {})["pause_minutes"] = max(1, int(minutes))
         self.save()
 
-    # ----- Shell Tunnel (0.11.0) -----
+    # ----- Shell Tunnel (0.11.0) — DA GO (2.2.1) -----
+    # SSH server tunnel.py da xoa khoi repo (vuot qua scopes/allowlist,
+    # khong co gioi han dang nhap sai). Cac ham duoi giu lai de code cu
+    # / config cu khong vo: tunnel luon bao TAT, bat len se bao loi ro.
 
     def tunnel_settings(self):
         data = self.data.get("tunnel", {}) or {}
@@ -241,37 +244,26 @@ class Config:
         if port < 1 or port > 65535:
             port = 8768
         return {
-            "enabled": bool(data.get("enabled", False)),
-            "host": str(data.get("host", "127.0.0.1") or "127.0.0.1"),
+            "enabled": False,  # 2.2.1: tunnel da go, luon tat
+            "host": "127.0.0.1",
             "port": port,
             "shell": str(data.get("shell", "cmd.exe") or "cmd.exe"),
         }
 
     def set_tunnel(self, enabled, port=8768, host="127.0.0.1"):
-        try:
-            port = int(port)
-        except Exception:
-            port = 8768
-        if port < 1 or port > 65535:
-            raise ValueError("Cong tunnel phai tu 1 den 65535")
-        host = str(host or "").strip() or "127.0.0.1"
-        self.data["tunnel"] = {"enabled": bool(enabled), "host": host,
-                               "port": port, "shell": "cmd.exe"}
+        # 2.2.1: tunnel da go — bat len la loi ro rang thay vi im lang
+        # khong co tac dung.
+        if enabled:
+            raise ValueError(
+                "Shell Tunnel da go khoi Client 2.x (2.2.1) vi vuot qua "
+                "scopes/allowlist; khong bat lai duoc")
+        self.data["tunnel"] = {"enabled": False, "host": "127.0.0.1",
+                               "port": 8768, "shell": "cmd.exe"}
         self.save()
 
     def authenticate_tunnel(self, client_id, secret):
-        """Xac thuc SSH tunnel: CHI client AppID.Secret, khong dung
-        mat khau chu (mat khau chu chi mo app cau hinh). Chi doc,
-        khong cap nhat last_used_at de tranh ghi de config tu luong
-        tunnel. Tra ban ghi client hoac None."""
-        client_id = (client_id or "").strip()
-        secret = (secret or "").strip()
-        if not client_id or not secret:
-            return None
-        record = self.find_client(client_id)
-        if record and record.get("enabled", True):
-            if hmac.compare_digest(_sha256(secret), str(record.get("secret_sha256", ""))):
-                return record
+        """Xac thuc SSH tunnel — DA GO (2.2.1): tunnel khong con ton
+        tai nen luon tra None. Giu ham de code cu khong vo khi import."""
         return None
 
     # ----- agent-desktop (0.13.0) -----

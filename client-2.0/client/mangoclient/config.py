@@ -1,4 +1,4 @@
-"""Cấu hình client 1.1 (file server-client.json).
+"""Cấu hình client 2.2.1 (file server-client.json).
 
 File này nằm cạnh MangoMCP (vd C:\\MangoMCP\\server-client.json), RIÊNG
 với config.json của MangoMCP 0.14.x để không đụng cấu hình cũ.
@@ -6,50 +6,105 @@ với config.json của MangoMCP 0.14.x để không đụng cấu hình cũ.
 KHÔNG BAO GIỜ ghi mật khẩu Windows / mật khẩu chủ vào file này.
 Local MCP Bearer (client secret của MangoMCP trên máy) đọc từ biến môi
 trường MANGO_LOCAL_BEARER lúc chạy, không lưu vào file.
+
+Bảo mật 2.2.1:
+- `machine_secret` KHÔNG lưu plaintext nữa: trên Windows nó được mã
+  hóa bằng DPAPI (chỉ tài khoản/máy đó giải được), lưu dạng
+  "dpapi:<base64>". File plaintext cũ vẫn đọc được và tự migrate sang
+  bản mã hóa khi client chạy lần đầu (xem mangoclient.agent).
+- Scope mặc định THU HẸP (62 tool): nhóm `read` (chỉ đọc) + một số
+  tool `control` thật sự cần để điều khiển máy từ xa. Các tool nguy
+  hiểm (powershell, run_command, registry_set, user_add, ghi/xóa file,
+  quản trị) KHÔNG có trong mặc định — chủ máy bật tay khi cần (sửa
+  server-client.json hoặc đặt scope trên dashboard). Máy cũ đã cài
+  giữ nguyên scope cũ trong file của nó; muốn thu hẹp thì đặt scope
+  trên dashboard hoặc xóa `server_allowed_tools` khỏi file rồi chạy
+  lại client.
+- `use_tls=false` chỉ cho phép với host localhost/IP LAN. Host public
+  mà tắt TLS thì client từ chối nối (secret sẽ đi plaintext).
 """
 import json
 import os
+import time
 from pathlib import Path
 
 from mangoclient import VERSION as CLIENT_VERSION
 
-# Tool Server được phép gọi trên máy này (mặc định 2.1.1: ĐẦY ĐỦ 100 tool
-# của MangoMCP 0.14.2 + config_set_user_password (doi mat khau user da
-# luu) = 101 tool — y chang điều khiển trực tiếp trên máy, gồm cả
-# chạy lệnh, ghi file, bấm/chuột, đổi user/auto-logon. Chủ máy thu hẹp
-# bằng cách sửa file server-client.json hoặc đặt scope trên dashboard).
+try:
+    from mangoengine.dpapi import (decrypt_if_protected, is_available as
+                                   _dpapi_available, is_protected, protect as
+                                   _dpapi_protect)
+except Exception:  # mangoengine chua co dpapi (ban cu) — chay kieu cu
+    _dpapi_available = lambda: False  # noqa: E731
+    _dpapi_protect = None
+    is_protected = lambda v: False  # noqa: E731
+
+    def decrypt_if_protected(value):
+        return value, False
+
+
+# Scope mặc định 2.2.1: 62 tool (34 read + 28 control).
+#
+# Nhóm `read` (34 tool, giữ HẾT — chỉ đọc, không đổi trạng thái máy;
+#   tunnel_info đã gỡ cùng Shell Tunnel):
+#   xem trạng thái máy, thông số, tiến trình, cửa sổ, màn hình, file
+#   (chỉ đọc), clipboard (chỉ đọc), cây UI (chỉ đọc), danh sách user.
+#
+# Nhóm `control` (28 tool, chỉ giữ những cái thật sự cần để ĐIỀU KHIỂN
+# máy từ xa — chuột/bàn phím/mở app/quản lý cửa sổ):
+#   - Chuột/bàn phím cơ bản: mouse_click, mouse_move, mouse_scroll,
+#     keyboard_type, keyboard_hotkey, send_keys, scroll_at.
+#   - Bản desktop-automation tương ứng (dashboard/agent dùng):
+#     desktop_click, desktop_double_click, desktop_right_click,
+#     desktop_type, desktop_press, desktop_scroll.
+#   - Mở app/file: open_path, desktop_launch, launch_application,
+#     activate_or_launch.
+#   - Quản lý cửa sổ: focus_window, desktop_focus_window, close_window,
+#     set_window_state, wait_for_window, desktop_wait.
+#   - Dán chữ: clipboard_set_text, desktop_clipboard_set.
+#   - Nhìn/hiện thông báo: snapshot, notify_on_screen, set_busy_overlay.
+#
+# KHÔNG có trong mặc định (bật tay khi cần, và chỉ khi thật sự cần):
+#   - powershell, run_command (chạy lệnh tùy ý = RCE).
+#   - kill_process, terminate_process (diệt tiến trình).
+#   - write_text_file, copy_file, move_file, delete_file (ghi/xóa file).
+#   - registry_get, registry_set, control_login, control_logout,
+#     user_add, user_remove, user_set_default, switch_user,
+#     auto_logon_enable, auto_logon_disable, config_set_user_password
+#     (quản trị máy / tài khoản / mật khẩu).
+#   - UI automation sâu: ui_click, ui_set_text, set_control_text,
+#     click_control, click_label, multi_click, mouse_drag, mouse_path,
+#     desktop_set_value, desktop_clear, desktop_select, desktop_toggle,
+#     input_sequence, wait_for_pixel, set_display_resolution.
+#   - run_workflow, save_workflow, run_saved_workflow, delete_workflow
+#     (chạy/lưu workflow tự động).
+#   - tunnel_info (Shell Tunnel đã gỡ khỏi Client 2.x).
 DEFAULT_ALLOWED_TOOLS = [
-    "activate_or_launch", "auto_logon_disable", "auto_logon_enable",
-    "auto_logon_status", "click_control", "click_label",
-    "clipboard_get_text", "clipboard_set_text", "close_window",
-    "config_set_user_password",
-    "control_login", "control_logout", "control_status", "copy_file",
-    "count_color_on_screen", "delete_file", "delete_workflow",
-    "desktop_clear", "desktop_click", "desktop_clipboard_get",
-    "desktop_clipboard_set", "desktop_double_click", "desktop_find",
-    "desktop_focus_window", "desktop_get", "desktop_launch",
-    "desktop_list_apps", "desktop_list_windows", "desktop_press",
-    "desktop_right_click", "desktop_scroll", "desktop_select",
-    "desktop_set_value", "desktop_snapshot", "desktop_status",
-    "desktop_toggle", "desktop_type", "desktop_wait",
-    "display_inventory", "find_color_on_screen", "find_controls",
-    "find_text_on_screen", "focus_window", "get_control_text",
-    "get_pixel_color", "input_sequence", "keyboard_hotkey",
-    "keyboard_type", "kill_process", "launch_application",
-    "list_directory", "list_processes", "list_windows", "list_workflows",
-    "lock_status", "mango_status", "mouse_click", "mouse_drag",
-    "mouse_move", "mouse_path", "mouse_scroll", "move_file",
-    "multi_click", "notify_on_screen", "open_path", "powershell",
-    "read_text_file", "read_window_text", "registry_get", "registry_set",
-    "run_command", "run_saved_workflow", "run_workflow", "save_workflow",
-    "screen_preview", "screenshot", "scroll_at", "search_files",
-    "send_keys", "set_busy_overlay", "set_control_text",
-    "set_display_resolution", "set_window_state", "snapshot", "stat_file",
-    "switch_user", "system_info", "terminate_process", "tunnel_info",
-    "ui_click", "ui_find", "ui_get_text", "ui_set_text", "ui_tree",
-    "user_add", "user_list", "user_remove", "user_set_default",
-    "wait_for_pixel", "wait_for_window", "write_text_file",
+    # read (35)
+    "auto_logon_status", "clipboard_get_text", "control_status",
+    "count_color_on_screen", "desktop_clipboard_get", "desktop_find",
+    "desktop_get", "desktop_list_apps", "desktop_list_windows",
+    "desktop_snapshot", "desktop_status", "display_inventory",
+    "find_color_on_screen", "find_controls", "find_text_on_screen",
+    "get_control_text", "get_pixel_color", "list_directory",
+    "list_processes", "list_windows", "list_workflows", "lock_status",
+    "mango_status", "read_text_file", "read_window_text", "screenshot",
+    "screen_preview", "search_files", "stat_file", "system_info",
+    "ui_find", "ui_get_text", "ui_tree", "user_list",
+    # control co ban (28)
+    "activate_or_launch", "clipboard_set_text", "close_window",
+    "desktop_click", "desktop_clipboard_set", "desktop_double_click",
+    "desktop_focus_window", "desktop_launch", "desktop_press",
+    "desktop_right_click", "desktop_scroll", "desktop_type",
+    "desktop_wait", "focus_window", "keyboard_hotkey", "keyboard_type",
+    "launch_application", "mouse_click", "mouse_move", "mouse_scroll",
+    "notify_on_screen", "open_path", "scroll_at", "send_keys",
+    "set_busy_overlay", "set_window_state", "snapshot", "wait_for_window",
 ]
+
+# Secret máy xoay định kỳ (2.2.1): client tự xin secret mới khi secret
+# hiện tại quá 90 ngày, hoặc khi Server báo rotation_required.
+SECRET_ROTATION_DAYS = 90
 
 DEFAULT_CONFIG = {
     # 2.1.9: server_host mac dinh DE TRONG — khong con host mac dinh cua
@@ -63,13 +118,43 @@ DEFAULT_CONFIG = {
     "machine_name": "",
     "machine_id": "",
     "machine_secret": "",
+    # 2.2.1: thoi diem secret hien tai duoc tao/xoay (epoch). Client
+    # dung de tu xoay dinh ky (90 ngay). 0 = khong ro (may cu) -> coi
+    # nhu da qua han, xoay ngay khi noi Server lan dau.
+    "secret_created_at": 0,
     "client_version": CLIENT_VERSION,
     "server_allowed_tools": list(DEFAULT_ALLOWED_TOOLS),
     "local_mcp_url": "http://127.0.0.1:8766/mcp",
     "local_bearer_env": "MANGO_LOCAL_BEARER",
     "heartbeat_seconds": 30,
     "call_timeout_seconds": 60,
+    # 2.2.1: khoa cong khai Ed25519 cua Server (PEM), lay lan dau qua
+    # GET /api/packages/signing-key (TOFU) roi pin lai trong file nay.
+    # Goi nang cap chi duoc ap dung khi chu ky verify duoc bang khoa
+    # nay. Doi khoa Server -> xoa field nay, client lay lai khoa moi.
+    "signing_key_pem": "",
 }
+
+
+def _is_local_host(host: str) -> bool:
+    """Host co phai localhost / IP LAN khong (duoc phep tat TLS)."""
+    host = (host or "").strip().lower().rstrip(".")
+    if host in ("localhost", "127.0.0.1", "::1"):
+        return True
+    if host.endswith(".local"):
+        return True
+    if host.startswith("192.168.") or host.startswith("10."):
+        return True
+    if host.startswith("172."):
+        try:
+            second = int(host.split(".")[1])
+            if 16 <= second <= 31:
+                return True
+        except (ValueError, IndexError):
+            pass
+    if host.startswith("169.254."):
+        return True
+    return False
 
 
 class ClientConfig:
@@ -97,31 +182,91 @@ class ClientConfig:
                        encoding="utf-8")
         os.replace(tmp, self.path)
 
+    # -- machine_secret (2.2.1: DPAPI) --------------------------------
+    def get_machine_secret(self) -> str:
+        """Secret may (da giai ma). File plaintext cu van doc duoc
+        (de migrate); gia tri DPAPI tren may khong co DPAPI thi tra
+        nguyen (nguoi goi se that bai xac thuc — dung, khong tu
+        bien no thanh plaintext)."""
+        value = self.data.get("machine_secret", "") or ""
+        if not value:
+            return ""
+        plain, _was_protected = decrypt_if_protected(value)
+        return plain
+
+    def set_machine_secret(self, secret: str):
+        """Luu secret may moi. Tren Windows: ma hoa bang DPAPI truoc
+        khi ghi file. Ngoai Windows (dev/test): luu plaintext co chu
+        thich — client that chi chay tren Windows."""
+        if _dpapi_available() and _dpapi_protect is not None:
+            self.data["machine_secret"] = _dpapi_protect(secret)
+        else:
+            self.data["machine_secret"] = secret
+        self.data["secret_created_at"] = int(time.time())
+
+    def secret_is_protected(self) -> bool:
+        """Secret trong file da ma hoa DPAPI chua."""
+        return is_protected(self.data.get("machine_secret", "") or "")
+
+    def secret_age_days(self) -> float:
+        """So ngay tu khi secret hien tai duoc tao/xoay. 0 = khong ro
+        (may cu chua co secret_created_at) -> tra vo cuc de client
+        xoay ngay khi noi Server lan dau."""
+        created = int(self.data.get("secret_created_at") or 0)
+        if not created:
+            return float("inf")
+        return (time.time() - created) / 86400.0
+
     @property
     def enrolled(self) -> bool:
-        return bool(self.data.get("machine_id")) and bool(self.data.get("machine_secret"))
+        return bool(self.data.get("machine_id")) and bool(self.get_machine_secret())
+
+    # -- URL (2.2.1: cam tat TLS voi host public) ----------------------
+    def _check_tls(self):
+        """Bao loi neu use_tls=false ma host la public (secret se di
+        plaintext qua mang). Chi localhost/IP LAN duoc tat TLS."""
+        if not self.data.get("use_tls", True):
+            host = str(self.data.get("server_host", ""))
+            if not _is_local_host(host):
+                raise ValueError(
+                    "use_tls=false chi duoc voi host localhost/IP LAN; "
+                    f"host '{host}' la public — bat TLS (use_tls=true) "
+                    "de secret khong di plaintext qua mang")
 
     @property
     def server_ws_url(self) -> str:
+        self._check_tls()
         scheme = "wss" if self.data.get("use_tls", True) else "ws"
         return f"{scheme}://{self.data['server_host']}:{self.data['server_port']}/ws"
 
     @property
     def server_enroll_url(self) -> str:
+        self._check_tls()
         scheme = "https" if self.data.get("use_tls", True) else "http"
         return f"{scheme}://{self.data['server_host']}:{self.data['server_port']}/api/enroll"
 
-    @property
-    def server_enroll_request_url(self) -> str:
-        """URL enroll bằng URL (1.1, §3.2): không cần mã đăng ký tay."""
-        scheme = "https" if self.data.get("use_tls", True) else "http"
-        return f"{scheme}://{self.data['server_host']}:{self.data['server_port']}/api/enroll-request"
-
     def server_package_download_url(self, version: str) -> str:
         """URL tải gói nâng cấp client (1.1, §4.2)."""
+        self._check_tls()
         scheme = "https" if self.data.get("use_tls", True) else "http"
         return (f"{scheme}://{self.data['server_host']}:"
                 f"{self.data['server_port']}/api/packages/{version}/download")
+
+    @property
+    def server_signing_key_url(self) -> str:
+        """URL lấy khóa công khai Ed25519 của Server (2.2.1)."""
+        self._check_tls()
+        scheme = "https" if self.data.get("use_tls", True) else "http"
+        return (f"{scheme}://{self.data['server_host']}:"
+                f"{self.data['server_port']}/api/packages/signing-key")
+
+    @property
+    def server_rotate_secret_url(self) -> str:
+        """URL máy tự xoay secret (2.2.1)."""
+        self._check_tls()
+        scheme = "https" if self.data.get("use_tls", True) else "http"
+        return (f"{scheme}://{self.data['server_host']}:"
+                f"{self.data['server_port']}/api/machine/rotate-secret")
 
     @property
     def client_version(self) -> str:
