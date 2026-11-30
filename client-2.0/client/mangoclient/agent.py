@@ -385,9 +385,16 @@ class ServerLink:
                 self._ws = None
 
     async def run_forever(self):
-        """Chạy mãi: nối -> rớt -> backoff -> nối lại. Dừng khi credential
-        bị thu hồi, gọi stop(), hoặc đã áp dụng nâng cấp (updater chạy
-        lại client mới)."""
+        """Chạy mãi: nối -> rớt -> backoff -> nối lại. Dừng khi gọi stop()
+        hoặc đã áp dụng nâng cấp (updater chạy lại client mới).
+
+        2.2.0: XAC THUC THAT BAI KHONG DUNG NUA. Truoc day gap
+        BAD_MACHINE_CREDENTIAL (registry Server bi mat / may chua duoc
+        duyet lai) thi client dung han, phai khoi dong lai may moi noi
+        lai duoc. Gio client thu lai voi backoff nhu loi ket noi thuong,
+        de may tu noi lai khi Server san sang (Server 1.2.2 tu ghi
+        pending cho may cu) ma khong can khoi dong lai may.
+        """
         await asyncio.to_thread(self.refresh_local_status)
         while not self._stop:
             try:
@@ -396,10 +403,10 @@ class ServerLink:
                     break
                 log("Mat noi Server, se noi lai...")
             except _AuthError as exc:
-                log(f"XAC THUC THAT BAI ({exc}). Credential co the bi thu hoi — "
-                    "can enroll lai (xoa machine_id/secret trong server-client.json "
-                    "roi chay lai voi ma dang ky moi).")
-                return
+                # 2.2.0: khong dung. Thu lai voi backoff de tu noi lai
+                # khi Server khoi phuc/duyet lai, khong can khoi dong may.
+                log(f"XAC THUC THAT BAI ({exc}). Se thu lai sau backoff "
+                    "(khong can khoi dong lai may).")
             except Exception as exc:
                 log(f"Loi ket noi: {exc}")
             if self._stop:

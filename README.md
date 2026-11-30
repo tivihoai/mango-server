@@ -14,7 +14,7 @@ endpoint.
 
 - **Server:** Mango Server `1.2.1` — pure Python (Starlette / uvicorn /
   websockets / MCP).
-- **Client:** Mango Client `2.1.9` — Windows, runs as SYSTEM at startup,
+- **Client:** Mango Client `2.2.0` — Windows, runs as SYSTEM at startup,
   101 tools, self-updates from the server.
 
 > **Status:** this project is used in production on a small home setup
@@ -171,7 +171,7 @@ mango-server/
 │   ├── init_server.py         Manual first-time setup helper
 │   └── start_server.bat       Windows start script
 ├── client-2.0/
-│   └── client/                Mango Client 2.1.9 (Python)
+│   └── client/                Mango Client 2.2.0 (Python)
 │       ├── mangoclient/       config, agent link, updater
 │       ├── mangoengine/       the 101 tools (core, desktop, lock, ...)
 │       ├── gui_agent.py       GUI agent (user session)
@@ -247,21 +247,3 @@ pull request.
 
 MIT — see [`LICENSE`](LICENSE). (This is the proposed license; the
 maintainer may change it before the first public release.)
-
----
-
-## ☕ Buy me a coffee
-
-Mango Server is free and open source. If it saves you time, a coffee
-keeps the project going.
-
-**Donate crypto — one EVM address for all of these:**
-
-`0xc569d3d9ed9116d6c09a6fcb63ac491c2cb68149`
-
-| Network | Accepted |
-|---|---|
-| Ethereum | ETH, USDT, USDC |
-| BNB Smart Chain | BNB, USDT, USDC |
-
-Thank you for supporting the project! 🙏

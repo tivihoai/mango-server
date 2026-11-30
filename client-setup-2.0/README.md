@@ -51,9 +51,9 @@ ghi lại để đối chiếu.
   hoặc `Parser::ParseFile()` báo lỗi. (Hồi quy 2.1.5: file nguồn trên
   PC1 bị ghi lại thành `\r\r\n`, CR=940/LF=470 — xem
   `INVESTIGATION-215-217.md`.)
-- Version yêu cầu (`-Version`, mặc định `2.1.9`) không khớp ở mọi chỗ:
+- Version yêu cầu (`-Version`, mặc định `2.2.0`) không khớp ở mọi chỗ:
   `VERSION` trong `mangoclient/__init__.py` và
-  `mangoengine/server_tools.py`, chuỗi `Mango Client 2.1.9` trong
+  `mangoengine/server_tools.py`, chuỗi `Mango Client 2.2.0` trong
   `MangoClientSetup.cs` và `install_client.ps1`, `$clientVersion`
   fallback trong `install_client.ps1`. (Lỗi 2.1.5: exe build-dir nhúng
   nhầm script 2.1.6.)
@@ -105,4 +105,4 @@ Dùng khi máy con cần enroll vào một Mango Server khác (vd Server test, S
 
 ## Trạng thái
 
-- Code 2.1.9 (chuẩn + CustomHost) trong repo; build trên PC1, test trên máy test trước khi phát hành (bản chuẩn cài zero-input, bản CustomHost nhập host tay + để trống host phải lỗi rõ ràng).
+- Code 2.2.0 (chuẩn + CustomHost) trong repo; build trên PC1, test trên máy test trước khi phát hành (bản chuẩn cài zero-input, bản CustomHost nhập host tay + để trống host phải lỗi rõ ràng).
