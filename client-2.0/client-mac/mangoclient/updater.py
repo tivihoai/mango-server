@@ -1,4 +1,4 @@
-"""Tu ap dung goi nang cap client tren macOS (2.2.1).
+"""Tu ap dung goi nang cap client tren macOS (2.2.2).
 
 Cung nguyen tac nhu ban Windows (mangoclient/updater.py): tien trinh
 client hien tai KHONG tu ghi de code cua chinh no. No chi:

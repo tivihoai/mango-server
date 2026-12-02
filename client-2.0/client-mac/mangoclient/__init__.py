@@ -1,4 +1,4 @@
-"""Mango Client cho macOS 2.2.1 — noi may Mac ra Mango Server.
+"""Mango Client cho macOS 2.2.2 — noi may Mac ra Mango Server.
 
 Cung giao thuc voi ban Windows 2.2.1: enroll bang ma dang ky, WebSocket
 (WSS) + xac thuc machine_id/secret, heartbeat 30s, scope, xoay secret,
@@ -9,4 +9,4 @@ CoreGraphics qua ctypes), cai dat bang launchd (thay vi Scheduled Task).
 
 Chua duoc test tren may Mac that — xem README-macOS.md.
 """
-VERSION = "2.2.1"
+VERSION = "2.2.2"

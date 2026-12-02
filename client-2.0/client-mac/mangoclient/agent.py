@@ -1,6 +1,7 @@
-"""Agent client macOS 2.2.1: nối máy Mac ra Mango Server bằng WebSocket.
+"""Agent client macOS 2.2.2: nối máy Mac ra Mango Server bằng WebSocket.
 
-Cung giao thuc voi ban Windows 2.2.1; khac biet: secret luu trong
+Cung giao thuc voi ban Windows 2.2.1 (kem co che tu sua loi cua
+MangoMCP 0.15.0, xem muc 10); khac biet: secret luu trong
 Keychain macOS (thay vi DPAPI), updater chay lai qua launchd, engine
 la mangoengine macOS (xem README-macOS.md).
 
@@ -30,6 +31,18 @@ Luồng chạy:
    hoặc secret quá 90 ngày -> client tự xin secret mới qua
    POST /api/machine/rotate-secret, lưu (Keychain) rồi nối lại ngay.
    Dashboard xoay secret cũng đẩy secret mới qua WS cho máy đang online.
+10. Tu sua loi (2.2.2, port tu MangoMCP 0.15.0): watchdog 90s khong co
+    message tu Server (ke ca heartbeat_ack) thi ep dong WS de noi lai;
+    ping 20s/20s; message `call` dispatch sang tac vu rieng (tool treo
+    khong ket vong doc message); goi tool local co timeout
+    (call_timeout_seconds) + thu khoi dong lai engine local sau 3 loi
+    lien tiep; noi lai backoff 5s -> 10s -> 30s -> 60s, sau 3 lan that
+    bai lien tiep thi thu tung URL trong `server_fallback_urls` (mac
+    dinh rong — khong co server du phong, chi retry endpoint chinh),
+    sau 5 lan thi ghi ALERT nhung VAN thu lai mai (khong tu thoat);
+    ghi file heartbeat `client-heartbeat.json` canh file config moi
+    5s (tren Mac khong co supervisor doc file nay — chi de chan doan,
+    launchd chi khoi dong lai khi process crash).
 
 KHÔNG BAO GIỜ gửi mật khẩu Windows / mật khẩu chủ lên Server. Client
 không hỏi, không hiện hộp thoại khi áp dụng scope/upgrade/restart — tự
@@ -54,6 +67,8 @@ import websockets
 from mangoclient import VERSION as CLIENT_VERSION
 from mangoclient.config import SECRET_ROTATION_DAYS
 from mangoclient.ed25519_verify import verify_package
+from mangoclient.selfheal import (HeartbeatFile, Watchdog,
+                                  default_heartbeat_path, load_settings)
 from mangoclient.updater import apply_update, default_restart_cmd
 
 BACKOFF_SECONDS = [5, 10, 30, 60, 60, 60]
@@ -261,9 +276,103 @@ class ServerLink:
         self._ws = None
         self._upgrading_version = None
         self._upgrade_applied = False
+        # 2.2.2 — tu sua loi (self-healing), port tu MangoMCP 0.15.0.
+        self._sh = load_settings(config.data)
+        self._watchdog = Watchdog(self._sh["no_ack_seconds"])
+        hb_path = (config.data.get("selfheal") or {}).get("heartbeat_file") \
+            if isinstance(config.data.get("selfheal"), dict) else ""
+        self._hb = HeartbeatFile(hb_path or default_heartbeat_path(config.path))
+        self._state = "starting"  # starting|connected|reconnecting
+        self._pending_calls = set()
+        self._local_fail_count = 0
+        self._url_index = 0
+        self._escalated = False
 
     def stop(self):
         self._stop = True
+
+    # -- Tu sua loi: theo doi phan hoi + file heartbeat (2.2.2) -------
+    def _note_server_message(self):
+        """Ghi nhan 1 message tu Server (bat ky loai nao) — bang chung
+        ket noi van song, dung cho watchdog + file heartbeat."""
+        self._watchdog.note_message()
+
+    def _write_heartbeat_file(self):
+        """Ghi file heartbeat 1 lan (loop_ts = vong lap van chay)."""
+        self._hb.write(self._state, self._watchdog.last_msg_wall,
+                       fail_count=self._fail_count,
+                       url=self._current_url() or "")
+
+    def _current_url(self):
+        urls = self._url_candidates()
+        if not urls:
+            return ""
+        return urls[min(self._url_index, len(urls) - 1)]
+
+    def _url_candidates(self):
+        try:
+            return list(self.config.ws_url_candidates())
+        except Exception:
+            return []
+
+    async def _heartbeat_file_loop(self):
+        """Tac vu chay XUYEN SUOT run_forever (ke ca luc dang backoff
+        cho noi lai): ghi file heartbeat moi check_seconds. Tren
+        Windows, day la tin hieu 'vong lap con chay' cho supervisor;
+        tren Mac khong co supervisor — file chi de chan doan (xem
+        mangoclient/selfheal.py), launchd chi khoi dong lai khi
+        process crash."""
+        while not self._stop:
+            try:
+                self._write_heartbeat_file()
+            except Exception:
+                pass
+            await asyncio.sleep(self._sh["check_seconds"])
+
+    async def _watchdog_loop(self, ws):
+        """Tac vu chay trong 1 ket noi: neu qua no_ack_seconds khong
+        co message nao tu Server thi ep dong WebSocket de vong
+        run_forever noi lai ngay (khong doi TCP tu chet). Chi ep 1
+        lan/ket noi."""
+        while not self._stop:
+            await asyncio.sleep(self._sh["check_seconds"])
+            if self._watchdog.needs_reconnect():
+                idle = self._watchdog.seconds_since_message()
+                log(f"TU SUA: khong co phan hoi tu Server {idle:.0f}s "
+                    f"(nguong {self._sh['no_ack_seconds']}s) — ep ngat "
+                    "WebSocket de noi lai.")
+                self._watchdog.mark_forced()
+                try:
+                    await ws.close()
+                except Exception:
+                    pass
+                return
+
+    async def _status_refresh_loop(self):
+        """Lam moi version/agent_connected dinh ky (chay trong thread
+        rieng) de heartbeat gui len Server luon moi — khong bao gio
+        chay dong bo trong WS handler (loi 2 lan PC1 offline)."""
+        while not self._stop:
+            await asyncio.sleep(60)
+            try:
+                await asyncio.to_thread(self.refresh_local_status)
+            except Exception:
+                pass
+
+    async def _reinit_local_engine(self):
+        """Thu khoi dong lai engine local (best-effort) khi goi tool
+        local loi lien tiep. Tren Mac engine chay TRONG CUNG process
+        (DirectEngine, khong co IPC 8766 / engine rieng nhu Windows)
+        nen initialize() la no-op — buoc nay chi la thu lai nhe.
+        Leo thang that su tren Mac la launchd khoi dong lai ca
+        process khi no crash (khong co supervisor)."""
+        try:
+            await asyncio.to_thread(self.local.initialize)
+            log("TU SUA: da thu khoi dong lai engine local.")
+            return True
+        except Exception as exc:
+            log(f"TU SUA: khoi dong lai engine local that bai ({exc}).")
+            return False
 
     def refresh_local_status(self):
         """Đọc version + agent_connected từ MCP local (best-effort)."""
@@ -418,17 +527,60 @@ class ServerLink:
 
     async def execute_call(self, tool: str, args: dict):
         """Thực thi 1 lệnh từ Server. Kiểm tra scope riêng của máy trước,
-        rồi gọi MCP local. Trả (ok, result_dict)."""
+        rồi gọi MCP local. Trả (ok, result_dict).
+
+        2.2.2: goi local luon co timeout (call_timeout_seconds, mac
+        dinh 60s — truoc day field nay co nhung khong ai dung) de 1
+        tool treo khong giu mai vong xu ly message; loi local lien
+        tiep thi dem de leo thang (thu khoi dong lai engine local)."""
         if tool not in self.config.allowed_tools:
             return False, {"error": "SERVER_SCOPE_DENIED",
                            "message": f"May khong cho Server goi tool {tool}"}
         try:
-            result = await asyncio.to_thread(self.local.call_tool, tool, args or {})
+            result = await asyncio.wait_for(
+                asyncio.to_thread(self.local.call_tool, tool, args or {}),
+                timeout=self.call_timeout)
+        except asyncio.TimeoutError:
+            self._local_fail_count += 1
+            log(f"TU SUA: goi tool local '{tool}' qua {self.call_timeout}s "
+                f"chua xong (loi lien tiep: {self._local_fail_count}).")
+            return False, {"error": "LOCAL_CALL_TIMEOUT",
+                           "message": f"Tool {tool} qua {self.call_timeout}s "
+                                      "chua tra loi"}
         except Exception as exc:
+            self._local_fail_count += 1
+            if self._local_fail_count >= self._sh["local_engine_max_failures"]:
+                log(f"TU SUA: goi tool local loi {self._local_fail_count} lan "
+                    "lien tiep — thu khoi dong lai engine local.")
+                await self._reinit_local_engine()
+                self._local_fail_count = 0
             return False, {"error": "LOCAL_MCP_ERROR", "message": str(exc)[:500]}
+        self._local_fail_count = 0
         if isinstance(result, dict) and result.get("isError"):
             return False, {"error": "LOCAL_TOOL_ERROR", "message": str(result)[:500]}
         return True, result
+
+    async def _handle_call_message(self, ws, msg):
+        """Xu ly 1 message 'call' trong tac vu RIENG (khong await truc
+        tiep trong vong doc message): 1 tool treo/khong tra loi khong
+        bao gio lam ket vong xu ly message nua — cac message khac
+        (heartbeat_ack, upgrade, admin) van duoc xu ly binh thuong.
+        Tac vu ket thuc thi gui 'result' ve Server; neu ket noi da
+        rot thi bo qua."""
+        call_id = msg.get("call_id")
+        tool = str(msg.get("tool", ""))
+        args = msg.get("args", {}) or {}
+        ok, result = await self.execute_call(tool, args)
+        try:
+            await ws.send(json.dumps({
+                "type": "result", "call_id": call_id,
+                "ok": ok,
+                "result": result if ok else {},
+                "error": "" if ok else str(result.get("message", "")),
+                "error_code": "" if ok else str(result.get("error", "")),
+            }))
+        except Exception:
+            pass  # ket noi da rot — ket qua khong gui duoc nua
 
     async def _heartbeat_loop(self, ws):
         while not self._stop:
@@ -438,13 +590,22 @@ class ServerLink:
                 return
             await asyncio.sleep(self.heartbeat_seconds)
 
-    async def _run_once(self):
-        """1 lần nối: xác thực, heartbeat, xử lý lệnh tới khi rớt."""
-        url = self.config.server_ws_url
+    async def _run_once(self, url):
+        """1 lần nối tới 1 URL: xác thực, heartbeat, xử lý lệnh tới khi rớt.
+
+        2.2.2: ping_interval/ping_timeout de thu vien WS tu phat hien
+        ket noi chet nua duong; watchdog rieng ep ngat khi qua nguong
+        khong co phan hoi; message 'call' dispatch sang tac vu rieng
+        (khong await truc tiep — 1 tool treo khong ket vong doc)."""
         mid = self.config.data.get("machine_id", "")
         secret = self.config.get_machine_secret()
         log(f"Noi toi Server: {url}")
-        async with websockets.connect(url, max_size=10 * 1024 * 1024) as ws:
+        self._watchdog.reset_for_new_connection()
+        self._write_heartbeat_file()
+        async with websockets.connect(
+                url, max_size=10 * 1024 * 1024,
+                ping_interval=20, ping_timeout=20,
+                open_timeout=10, close_timeout=5) as ws:
             self._ws = ws
             await ws.send(json.dumps({"type": "auth", "machine_id": mid, "secret": secret}))
             try:
@@ -456,12 +617,17 @@ class ServerLink:
                 raise _AuthError(str(msg.get("error", "AUTH_FAILED")))
             if msg.get("type") != "welcome":
                 raise RuntimeError(f"Server tra message la: {msg.get('type')}")
+            self._note_server_message()
+            self._state = "connected"
             log(f"Da noi Server. Trang thai may: {msg.get('status')}")
             self._fail_count = 0
+            self._escalated = False
+            self._url_index = 0  # noi thanh cong -> lan sau thu lai chinh
             # 2.2.1: secret da bi xoay (admin bam xoay / secret cu trong
             # grace) hoac secret qua 90 ngay -> xin secret moi roi noi
             # lai ngay voi secret moi. Xoay loi (Server cu) thi chay
             # tiep voi secret cu (xem _maybe_rotate).
+            hb = wd = st = None  # khoi tao truoc de finally luon dung duoc
             if msg.get("secret_rotated"):
                 log("Server bao secret da bi xoay — dang xin secret moi...")
                 if await self._maybe_rotate():
@@ -471,28 +637,21 @@ class ServerLink:
                 if await self._maybe_rotate():
                     raise _Reconnect()
             hb = asyncio.create_task(self._heartbeat_loop(ws))
+            wd = asyncio.create_task(self._watchdog_loop(ws))
+            st = asyncio.create_task(self._status_refresh_loop())
             try:
                 async for raw in ws:
                     try:
                         msg = json.loads(raw)
                     except Exception:
                         continue
+                    self._note_server_message()
                     mtype = msg.get("type")
                     if mtype == "call":
-                        call_id = msg.get("call_id")
-                        tool = str(msg.get("tool", ""))
-                        args = msg.get("args", {}) or {}
-                        ok, result = await self.execute_call(tool, args)
-                        try:
-                            await ws.send(json.dumps({
-                                "type": "result", "call_id": call_id,
-                                "ok": ok,
-                                "result": result if ok else {},
-                                "error": "" if ok else str(result.get("message", "")),
-                                "error_code": "" if ok else str(result.get("error", "")),
-                            }))
-                        except Exception:
-                            return
+                        task = asyncio.create_task(
+                            self._handle_call_message(ws, msg))
+                        self._pending_calls.add(task)
+                        task.add_done_callback(self._pending_calls.discard)
                     elif mtype == "admin":
                         action = msg.get("action", "")
                         log(f"Lenh quan tri tu Server: {action}")
@@ -549,8 +708,15 @@ class ServerLink:
                             self._stop = True
                             return
             finally:
-                hb.cancel()
+                for _task in (hb, wd, st):
+                    if _task is not None:
+                        _task.cancel()
+                for task in list(self._pending_calls):
+                    task.cancel()
+                self._pending_calls.clear()
                 self._ws = None
+                self._state = "reconnecting"
+                self._write_heartbeat_file()
 
     async def run_forever(self):
         """Chạy mãi: nối -> rớt -> backoff -> nối lại. Dừng khi gọi stop()
@@ -565,6 +731,20 @@ class ServerLink:
 
         2.2.1: khoi dong thi migrate secret plaintext cu sang Keychain
         (macOS). Xoay secret xong thi noi lai NGAY (khong backoff).
+
+        2.2.2 — tu sua loi (port tu MangoMCP 0.15.0):
+        - Thu tu fallback: endpoint chinh that bai lien tiep qua
+          `max_failures_before_fallback` lan thi chuyen sang tung URL
+          trong `server_fallback_urls`; noi thanh cong thi quay ve
+          endpoint chinh o lan sau. Mac dinh danh sach rong (khong co
+          server du phong — quyet dinh cua sep Jun) nen chi retry
+          endpoint chinh.
+        - Vuot `max_failures_before_escalate` lan: chi ghi ALERT, VAN
+          thu lai mai (khong tu thoat — thoat khi Server sap se lam
+          may mat kha nang tu noi lai khi Server len lai).
+        - Tac vu ghi file heartbeat chay xuyen suot (ke ca luc backoff)
+          de biet vong lap con chay hay da ket (tren Mac chi de chan
+          doan — khong co supervisor).
         """
         # 2.2.1: migrate secret plaintext cu sang Keychain khi chay lan dau.
         try:
@@ -572,32 +752,61 @@ class ServerLink:
         except Exception as exc:
             log(f"Khong migrate duoc secret sang Keychain: {exc}")
         await asyncio.to_thread(self.refresh_local_status)
-        while not self._stop:
-            try:
-                await self._run_once()
+        hb_file_task = asyncio.create_task(self._heartbeat_file_loop())
+        try:
+            while not self._stop:
+                urls = self._url_candidates()
+                if not urls:
+                    log("Khong co URL Server nao (thieu server_host) — "
+                        "cho 60s roi thu lai.")
+                    await asyncio.sleep(60)
+                    continue
+                if self._url_index >= len(urls):
+                    self._url_index = 0
+                url = urls[self._url_index]
+                try:
+                    await self._run_once(url)
+                    if self._stop:
+                        break
+                    log("Mat noi Server, se noi lai...")
+                except _Reconnect:
+                    # Vua xoay secret xong: noi lai ngay voi secret moi,
+                    # khong cho backoff.
+                    log("Da co secret moi, noi lai ngay...")
+                    self._fail_count = 0
+                    self._url_index = 0
+                    continue
+                except _AuthError as exc:
+                    # 2.2.0: khong dung. Thu lai voi backoff de tu noi lai
+                    # khi Server khoi phuc/duyet lai, khong can khoi dong may.
+                    log(f"XAC THUC THAT BAI ({exc}). Se thu lai sau backoff "
+                        "(khong can khoi dong lai may).")
+                except Exception as exc:
+                    log(f"Loi ket noi: {exc}")
                 if self._stop:
                     break
-                log("Mat noi Server, se noi lai...")
-            except _Reconnect:
-                # Vua xoay secret xong: noi lai ngay voi secret moi,
-                # khong cho backoff.
-                log("Da co secret moi, noi lai ngay...")
-                self._fail_count = 0
-                continue
-            except _AuthError as exc:
-                # 2.2.0: khong dung. Thu lai voi backoff de tu noi lai
-                # khi Server khoi phuc/duyet lai, khong can khoi dong may.
-                log(f"XAC THUC THAT BAI ({exc}). Se thu lai sau backoff "
-                    "(khong can khoi dong lai may).")
-            except Exception as exc:
-                log(f"Loi ket noi: {exc}")
-            if self._stop:
-                break
-            idx = min(self._fail_count, len(BACKOFF_SECONDS) - 1)
-            wait = BACKOFF_SECONDS[idx]
-            self._fail_count += 1
-            log(f"Noi lai sau {wait}s (lan thu {self._fail_count})...")
-            await asyncio.sleep(wait)
+                self._fail_count += 1
+                # 2.2.2 — leo thang theo so lan that bai lien tiep.
+                if (len(urls) > 1 and self._fail_count
+                        >= self._sh["max_failures_before_fallback"]):
+                    prev = self._url_index
+                    self._url_index = (self._url_index + 1) % len(urls)
+                    log(f"TU SUA: endpoint {urls[prev]} that bai "
+                        f"{self._fail_count} lan lien tiep — chuyen sang "
+                        f"endpoint du phong {urls[self._url_index]}.")
+                if (self._fail_count >= self._sh["max_failures_before_escalate"]
+                        and not self._escalated):
+                    self._escalated = True
+                    log(f"TU SUA ALERT: da that bai {self._fail_count} lan "
+                        "lien tiep — van thu lai voi backoff; tren Mac "
+                        "khong co supervisor, launchd chi khoi dong lai "
+                        "khi process crash.")
+                idx = min(self._fail_count - 1, len(BACKOFF_SECONDS) - 1)
+                wait = BACKOFF_SECONDS[idx]
+                log(f"Noi lai sau {wait}s (lan thu {self._fail_count})...")
+                await asyncio.sleep(wait)
+        finally:
+            hb_file_task.cancel()
         if self._upgrade_applied:
             log("Client thoat de updater ap dung ban moi.")
         else:
