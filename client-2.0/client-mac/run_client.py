@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Chay Mango Client macOS 2.2.1: 1 chuong trinh duy nhat, engine goi
+"""Chay Mango Client macOS 2.2.2: 1 chuong trinh duy nhat, engine goi
 truc tiep trong process — khong con MangoMCP Core/Agent rieng, khong
 con goi HTTP qua localhost, khong con MANGO_LOCAL_BEARER.
 

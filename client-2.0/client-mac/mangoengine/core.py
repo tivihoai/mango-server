@@ -41,7 +41,7 @@ from pathlib import Path
 
 from .errors import MangoError, invalid_args, permission_denied, platform_unsupported
 
-VERSION = "2.2.1"
+VERSION = "2.2.2"
 
 STARTED_AT = time.time()
 
@@ -115,6 +115,7 @@ def _run(argv, timeout=30, input_text=None):
     gio -> MangoError (khong de CalledProcessError lo ra ngoai)."""
     try:
         out = subprocess.run(argv, capture_output=True, text=True,
+                             errors="replace", encoding="utf-8",
                              input=input_text, timeout=timeout)
     except FileNotFoundError:
         raise MangoError("COMMAND_NOT_FOUND",
@@ -1383,6 +1384,7 @@ def run_command(config, command: str, timeout_seconds: int = 60, shell: str = "z
         argv = ["/bin/sh", "-c", command]
     try:
         out = subprocess.run(argv, capture_output=True, text=True,
+                             errors="replace", encoding="utf-8",
                              timeout=timeout_seconds)
     except subprocess.TimeoutExpired:
         raise MangoError("COMMAND_TIMEOUT", f"Lenh chay qua {timeout_seconds} giay.",

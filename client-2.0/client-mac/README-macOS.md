@@ -1,4 +1,4 @@
-# Mango Client macOS 2.2.1
+# Mango Client macOS 2.2.2
 
 Client macOS cho Mango Server — cùng giao thức với bản Windows 2.2.1
 (enroll bằng mã đăng ký, WebSocket WSS + xác thực machine_id/secret,
@@ -27,7 +27,7 @@ engine chạy bằng lệnh macOS, cài đặt bằng launchd.
 ## Cài đặt (khuyên dùng)
 
 ```sh
-# 1. Giải nén MangoClient-2.2.1-macOS.zip, vào thư mục vừa giải nén.
+# 1. Giải nén MangoClient-2.2.2-macOS.zip, vào thư mục vừa giải nén.
 # 2. Chạy install.sh (thay URL Server + mã đăng ký thật):
 sh install.sh --server-url https://your-server.example.com:8443 --enroll-token <ma-dang-ky>
 ```
@@ -128,7 +128,7 @@ tail -20 ~/Library/Logs/MangoClient/client.log
 #    Phải thấy "Da noi Server." (và "Enroll xong" nếu vừa enroll).
 launchctl list com.mango.client
 
-# 2. Dashboard: máy hiện online, đúng tên, đúng bản 2.2.1.
+# 2. Dashboard: máy hiện online, đúng tên, đúng bản 2.2.2.
 
 # 3. Thử vài tool từ dashboard / Server (theo scope mặc định 40 tool):
 #    - system_info, list_processes, list_windows, screenshot
@@ -145,6 +145,29 @@ launchctl list com.mango.client
 - **Bằng tay:** giải nén gói mới, chạy lại `install.sh` (giữ nguyên
   config cũ), hoặc chép đè code vào `~/Applications/MangoClient` rồi
   `launchctl kickstart -k gui/$(id -u)/com.mango.client`.
+
+## Tự sửa lỗi (self-heal, 2.2.2 — port từ MangoMCP 0.15.0)
+
+- **Watchdog:** quá 90s không có message nào từ Server (kể cả
+  `heartbeat_ack`) thì client tự ép đóng WebSocket để nối lại; ping
+  20s/20s. Log bắt đầu bằng `TU SUA:`.
+- **Tool treo không kẹt vòng đọc:** message `call` chạy trong tác vụ
+  riêng; gọi tool local có timeout 60s (`call_timeout_seconds`).
+  Lỗi local 3 lần liên tiếp thì client thử khởi động lại engine
+  local (trên Mac engine chạy trong cùng process nên bước này là
+  no-op — xem CHANGELOG.md).
+- **Nối lại:** backoff 5s → 10s → 30s → 60s; sau 3 lần thất bại liên
+  tiếp thì thử từng URL trong `server_fallback_urls` (mặc định rỗng
+  — không có server dự phòng, chỉ retry endpoint chính); sau 5 lần
+  thì ghi `TU SUA ALERT` nhưng vẫn thử lại mãi, không tự thoát.
+- **File heartbeat:** `client-heartbeat.json` nằm cạnh
+  `server-client.json`, ghi mới mỗi 5s. Trên Mac **không có
+  supervisor** đọc file này — launchd chỉ khởi động lại client khi
+  process crash. File chỉ để chẩn đoán bằng tay (xem CHANGELOG.md
+  mục "KHÔNG áp dụng").
+- Đổi ngưỡng: sửa mục `"selfheal"` trong `server-client.json`
+  (`no_ack_seconds`, `check_seconds`, `max_failures_before_fallback`,
+  `max_failures_before_escalate`) rồi chạy lại client.
 
 ## Gỡ cài đặt
 
@@ -234,20 +257,27 @@ Stub rõ ràng (trả `PLATFORM_UNSUPPORTED`, không crash) — mở dashboard
 ## Cấu trúc gói
 
 ```text
-MangoClient-2.2.1-macOS.zip        (flat — không có thư mục gốc, giống gói Windows,
+MangoClient-2.2.2-macOS.zip        (flat — không có thư mục gốc, giống gói Windows,
                                      để đường nâng cấp tự động copy đè đúng chỗ)
 ├── install.sh                     (cài đặt, +x)
 ├── uninstall.sh                   (gỡ cài đặt, +x)
 ├── README-macOS.md                (file này)
+├── CHANGELOG.md                   (lịch sử bản macOS, gồm mục tự sửa lỗi 2.2.2)
 ├── server-client.example.json     (mẫu config — host để trống, không có host thật)
 ├── run_client.py                  (điểm chạy chính)
 ├── mangoclient/
-│   ├── __init__.py                (VERSION = "2.2.1")
+│   ├── __init__.py                (VERSION = "2.2.2")
 │   ├── agent.py                   (WebSocket/heartbeat/upgrade/xoay secret — như Windows,
-│   │                               chỉ khác migrate secret sang Keychain)
-│   ├── config.py                  (config + scope mặc định macOS 40 tool)
+│   │                               chỉ khác migrate secret sang Keychain;
+│   │                               + tự sửa lỗi 2.2.2: watchdog, dispatch nền,
+│   │                               fallback, file heartbeat)
+│   ├── selfheal.py                (Watchdog + HeartbeatFile + load_settings, stdlib only)
+│   ├── config.py                  (config + scope mặc định macOS 40 tool + selfheal)
 │   ├── ed25519_verify.py          (verify chữ ký Ed25519, y hệt bản Windows)
 │   └── updater.py                 (updater macOS: cp -R + launchctl kickstart)
+├── tests/
+│   ├── test_selfheal_mac.py       (24 test tự sửa lỗi, port từ test_selfheal.py Windows)
+│   └── test_client_mac.py         (23 test hồi quy: version/config/Keychain/Ed25519/PNG/updater)
 └── mangoengine/
     ├── __init__.py
     ├── errors.py                  (MangoError, y hệt bản Windows)

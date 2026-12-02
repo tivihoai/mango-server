@@ -1,5 +1,5 @@
 #!/bin/sh
-# Go cai dat Mango Client macOS 2.2.1.
+# Go cai dat Mango Client macOS 2.2.2.
 #
 # Cach dung (trong thu muc giai nen):
 #   sh uninstall.sh            # hoi xac nhan truoc khi xoa

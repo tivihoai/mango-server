@@ -1,4 +1,4 @@
-"""Cấu hình client macOS 2.2.1 (file server-client.json).
+"""Cấu hình client macOS 2.2.2 (file server-client.json).
 
 File này nằm ở ~/Library/Application Support/MangoClient/server-client.json
 (chuẩn macOS), do install.sh tạo ra. Cùng cấu trúc với bản Windows 2.2.1
@@ -85,7 +85,7 @@ except Exception:  # mangoengine chua co keychain — chay kieu cu
 #   - run_workflow, save_workflow, run_saved_workflow, delete_workflow
 #     (chạy/lưu workflow tự động).
 #   - tunnel_info (Shell Tunnel đã gỡ khỏi Client 2.x).
-# Scope mac dinh macOS 2.2.1: 40 tool (23 read + 17 control) — CHI
+# Scope mac dinh macOS 2.2.2: 40 tool (23 read + 17 control) — CHI
 # NHUNG TOOL macOS THAT SU CHAY DUOC. So voi scope Windows (62 tool),
 # da LOAI:
 # - 17 tool desktop_* (can agent-desktop.exe, chi co tren Windows).
@@ -170,6 +170,21 @@ DEFAULT_CONFIG = {
     # Goi nang cap chi duoc ap dung khi chu ky verify duoc bang khoa
     # nay. Doi khoa Server -> xoa field nay, client lay lai khoa moi.
     "signing_key_pem": "",
+    # 2.2.2: tu sua loi (self-healing), port tu MangoMCP 0.15.0 — xem
+    # mangoclient/selfheal.py. "selfheal": dict cac nguong
+    # (no_ack_seconds, check_seconds, max_failures_before_fallback/
+    # escalate, local_engine_max_failures, heartbeat_stale_seconds,
+    # server_stale_escalate_seconds); de trong = dung mac dinh trong
+    # selfheal.DEFAULTS. Tren Mac khong co supervisor nen 2 nguong
+    # heartbeat_stale/server_stale chi de tham chieu, khong co ben nao
+    # doc file heartbeat de hanh dong (launchd chi khoi dong lai khi
+    # process crash).
+    "selfheal": {},
+    # 2.2.2: danh sach URL WS du phong (vd ["wss://backup-host:8443/ws"]).
+    # Client thu theo thu tu khi endpoint chinh that bai lien tiep
+    # (xem ServerLink.run_forever). De trong = chi thu endpoint chinh
+    # (quyet dinh cua sep Jun: khong co server du phong).
+    "server_fallback_urls": [],
 }
 
 
@@ -285,6 +300,32 @@ class ClientConfig:
         self._check_tls()
         scheme = "wss" if self.data.get("use_tls", True) else "ws"
         return f"{scheme}://{self.data['server_host']}:{self.data['server_port']}/ws"
+
+    def ws_url_candidates(self):
+        """[URL chinh] + cac URL du phong hop le (ws:// hoac wss://),
+        theo dung thu tu thu. URL chinh loi thi khong dua vao danh
+        sach (client se dung endpoint chinh mac dinh). Canh bao URL
+        sai chi in 1 lan (ham nay duoc goi moi 5s boi heartbeat)."""
+        urls = []
+        try:
+            urls.append(self.server_ws_url)
+        except Exception:
+            pass
+        warned = getattr(self, "_warned_bad_fallback", None)
+        if warned is None:
+            warned = self._warned_bad_fallback = set()
+        for raw in self.data.get("server_fallback_urls") or []:
+            url = str(raw or "").strip()
+            if not url:
+                continue
+            if not url.startswith(("ws://", "wss://")):
+                # URL du phong sai dinh dang: bo qua thay vi crash client.
+                if url not in warned:
+                    warned.add(url)
+                    print(f"Canh bao: bo qua server_fallback_urls sai: {url}")
+            elif url not in urls:
+                urls.append(url)
+        return urls
 
     @property
     def server_enroll_url(self) -> str:

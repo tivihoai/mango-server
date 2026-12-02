@@ -62,7 +62,8 @@ def _run_security(argv):
     """Chay lenh `security`, tra stdout (strip). Loi -> KeychainError."""
     try:
         out = subprocess.run(["security"] + argv, capture_output=True,
-                             text=True, timeout=30)
+                             text=True, errors="replace", encoding="utf-8",
+                             timeout=30)
     except FileNotFoundError:
         raise KeychainError("Khong tim thay lenh `security` (khong phai macOS?)")
     except subprocess.TimeoutExpired:
