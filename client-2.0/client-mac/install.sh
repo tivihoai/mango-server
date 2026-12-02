@@ -1,0 +1,166 @@
+#!/bin/sh
+# Cai dat Mango Client macOS 2.2.1.
+#
+# Cach dung (trong thu muc vua giai nen MangoClient-2.2.1-macOS.zip):
+#   sh install.sh --server-url https://your-server.example.com:8443 --enroll-token <ma-dang-ky>
+#   sh install.sh --server-url https://your-server.example.com:8443   # enroll sau bang tay
+#   sh install.sh --help
+#
+# Cac buoc:
+#   1. Kiem tra macOS + Python 3.10+ + cai websockets/certifi neu thieu.
+#   2. Chep code vao $HOME/Applications/MangoClient (mac dinh; doi bang
+#      --install-dir). KHONG can sudo (cai trong thu muc cua user).
+#   3. Tao/cap nhat ~/Library/Application Support/MangoClient/server-client.json
+#      (server_host/port/use_tls + ma dang ky neu co). GIU LAI file cu
+#      neu da co (khong ghi de machine_id/secret).
+#   4. Dang ky launchd com.mango.client (chay luc dang nhap, tu chay lai
+#      khi crash) + chay client lan dau.
+#
+# Bao mat: script nay KHONG in ma dang ky / secret ra man hinh hay log.
+# Neu buoc nao that bai, script dung ngay va in ro ly do.
+set -e
+
+LABEL="com.mango.client"
+INSTALL_DIR="$HOME/Applications/MangoClient"
+CONFIG_DIR="$HOME/Library/Application Support/MangoClient"
+CONFIG_FILE="$CONFIG_DIR/server-client.json"
+PLIST_FILE="$HOME/Library/LaunchAgents/$LABEL.plist"
+SERVER_URL=""
+ENROLL_TOKEN=""
+NO_DEPS=0
+
+usage() {
+  echo "Dung: sh install.sh --server-url https://host:8443 [--enroll-token <ma>] [--install-dir <thu-muc>] [--no-deps]"
+  echo "  --server-url   URL Server dang https://host:port (BAT BUOC neu chua co server-client.json)"
+  echo "  --enroll-token Ma dang ky lay tren dashboard (tab Dang ky); co the enroll sau"
+  echo "  --install-dir  Thu muc cai code (mac dinh: \$HOME/Applications/MangoClient)"
+  echo "  --no-deps      Khong cai websockets/certifi (khi da cai san roi)"
+  exit "${1:-0}"
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --server-url) SERVER_URL="$2"; shift 2;;
+    --enroll-token) ENROLL_TOKEN="$2"; shift 2;;
+    --install-dir) INSTALL_DIR="$2"; shift 2;;
+    --no-deps) NO_DEPS=1; shift;;
+    --help|-h) usage 0;;
+    *) echo "Tham so la: $1"; usage 1;;
+  esac
+done
+
+fail() { echo "LOI: $*" >&2; exit 1; }
+
+[ "$(uname -s)" = "Darwin" ] || fail "Script nay chi chay tren macOS (uname: $(uname -s))."
+command -v python3 >/dev/null 2>&1 || fail "Khong tim thay python3. Cai Python 3.10+ (python.org hoac brew install python)."
+PYVER="$(python3 -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")')"
+PYMAJOR="$(python3 -c 'import sys; print(sys.version_info[0])')"
+PYMINOR="$(python3 -c 'import sys; print(sys.version_info[1])')"
+if [ "$PYMAJOR" -lt 3 ] || { [ "$PYMAJOR" -eq 3 ] && [ "$PYMINOR" -lt 10 ]; }; then
+  fail "Can Python 3.10+, may dang co Python $PYVER."
+fi
+echo "Python $PYVER OK."
+
+if [ "$NO_DEPS" -eq 0 ]; then
+  if python3 -c "import websockets" 2>/dev/null && python3 -c "import certifi" 2>/dev/null; then
+    echo "websockets + certifi da co."
+  else
+    echo "Dang cai websockets + certifi (pip --user)..."
+    python3 -m pip install --user --upgrade websockets certifi \
+      || fail "Khong cai duoc websockets/certifi. Thu chay tay: python3 -m pip install --user websockets certifi"
+  fi
+fi
+
+# 2. Chep code (giu lai server-client.json cu neu da co trong thu muc cai).
+SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p "$INSTALL_DIR"
+echo "Chep code vao $INSTALL_DIR ..."
+cp -R "$SRC_DIR/mangoclient" "$SRC_DIR/mangoengine" "$SRC_DIR/run_client.py" "$INSTALL_DIR/"
+chmod +x "$INSTALL_DIR/run_client.py" 2>/dev/null || true
+find "$INSTALL_DIR" -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
+
+# 3. Config.
+mkdir -p "$CONFIG_DIR"
+if [ ! -f "$CONFIG_FILE" ]; then
+  if [ -z "$SERVER_URL" ]; then
+    fail "Chua co server-client.json — can --server-url https://host:port (lay tren dashboard / tu quan tri vien)."
+  fi
+  cp "$SRC_DIR/server-client.example.json" "$CONFIG_FILE"
+  echo "Da tao $CONFIG_FILE tu mau."
+fi
+if [ -n "$SERVER_URL" ] || [ -n "$ENROLL_TOKEN" ]; then
+  python3 - "$CONFIG_FILE" "$SERVER_URL" "$ENROLL_TOKEN" <<'PYEOF'
+import json, sys, urllib.parse
+path, url, token = sys.argv[1], sys.argv[2], sys.argv[3]
+cfg = json.loads(open(path, encoding="utf-8").read())
+if url:
+    p = urllib.parse.urlparse(url)
+    if not p.scheme or not p.hostname:
+        raise SystemExit(f"URL Server khong hop le: {url}")
+    cfg["server_host"] = p.hostname
+    if p.port:
+        cfg["server_port"] = p.port
+    cfg["use_tls"] = (p.scheme == "https")
+if token:
+    cfg["enrollment_token"] = token
+open(path, "w", encoding="utf-8").write(json.dumps(cfg, ensure_ascii=False, indent=1))
+PYEOF
+  echo "Da ghi Server URL / ma dang ky vao $CONFIG_FILE."
+fi
+# Khoa quyen file config (chi user doc duoc).
+chmod 600 "$CONFIG_FILE" 2>/dev/null || true
+
+# 4. launchd: dung job cu (neu co), ghi plist moi, load + chay.
+mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs/MangoClient"
+PYTHON3="$(command -v python3)"
+cat > "$PLIST_FILE" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>$LABEL</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>$PYTHON3</string>
+		<string>$INSTALL_DIR/run_client.py</string>
+		<string>--config</string>
+		<string>$CONFIG_FILE</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>$HOME/Library/Logs/MangoClient/client.log</string>
+	<key>StandardErrorPath</key>
+	<string>$HOME/Library/Logs/MangoClient/client.log</string>
+</dict>
+</plist>
+EOF
+launchctl unload "$PLIST_FILE" >/dev/null 2>&1 || true
+launchctl load "$PLIST_FILE" || fail "Khong load duoc launchd job. Thu chay tay: launchctl load $PLIST_FILE"
+sleep 2
+if launchctl list "$LABEL" >/dev/null 2>&1; then
+  echo "Job $LABEL dang chay."
+else
+  echo "CANH BAO: launchctl list khong thay job $LABEL — kiem tra log:"
+  echo "  tail -50 $HOME/Library/Logs/MangoClient/client.log"
+fi
+
+echo ""
+echo "XONG. Mango Client macOS 2.2.1 da cai:"
+echo "  Code:   $INSTALL_DIR"
+echo "  Config: $CONFIG_FILE"
+echo "  Log:    $HOME/Library/Logs/MangoClient/client.log"
+echo ""
+echo "Buoc tiep theo:"
+echo "  1. Neu chua enroll: lay ma dang ky tren dashboard (tab Dang ky -> Tao ma moi),"
+echo "     roi chay: python3 $INSTALL_DIR/run_client.py --enroll-token <ma>"
+echo "     (hoac chay lai install.sh kem --enroll-token <ma>)."
+echo "  2. Duyet may tren dashboard (may moi o trang thai pending)."
+echo "  3. Cap quyen macOS khi duoc hoi (xem README-macOS.md):"
+echo "       - Accessibility (chuot/ban phim): System Settings -> Privacy & Security -> Accessibility"
+echo "       - Screen Recording (chup man hinh): System Settings -> Privacy & Security -> Screen Recording"
+echo "     Lan dau Keychain hoi, bam 'Always Allow'."
+echo "  4. Xem log: tail -f $HOME/Library/Logs/MangoClient/client.log"
