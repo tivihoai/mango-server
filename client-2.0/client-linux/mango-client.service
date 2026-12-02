@@ -1,0 +1,17 @@
+[Unit]
+Description=Mango Client (noi may Linux ra Mango Server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# install.sh ghi de file nay voi duong dan python3 + thu muc cai that.
+# Mau nay chi de tham khao khi cai tay.
+ExecStart=/usr/bin/python3 %h/.local/share/MangoClient/run_client.py --config %h/.config/MangoClient/server-client.json
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:%h/.local/share/MangoClient/logs/client.log
+StandardError=append:%h/.local/share/MangoClient/logs/client.log
+
+[Install]
+WantedBy=default.target
