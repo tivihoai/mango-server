@@ -1,22 +1,23 @@
-﻿# Build MangoClient-Setup-2.2.2.exe - CHAY TREN WINDOWS (PC1 hoac may build).
+﻿﻿# Build MangoClient-Setup-2.2.3.exe - CHAY TREN WINDOWS (PC1 hoac may build).
 # Cach chay (mo PowerShell tai thu muc client-setup-2.0, quyen thuong la du):
 #   powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1
 #   powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -CustomHost
 #   powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -MangoMCPZip "C:\MangoMCP-Package\MangoMCP-0.14.2-win64-full.zip"
 #
 # Lam 3 viec:
-#  1. Dong goi client 2.2.2 (thu muc client-2.0/client/ + install_client.ps1 +
-#     uninstall_client.ps1) thanh MangoClient-2.2.2.zip (loai __pycache__).
+#  1. Dong goi client 2.2.3 (thu muc client-2.0/client/ + install_client.ps1 +
+#     uninstall_client.ps1) thanh MangoClient-2.2.3.zip (loai __pycache__).
 #  2. Bien dich MangoClientSetup.cs bang csc.exe (.NET Framework 4.0), nhung 2 zip
 #     lam resource (MangoMCPFull.zip + MangoClient.zip). Goi MangoMCP Full chi
 #     dung de lay thu muc python lam runtime + bin/agent-desktop.exe va
 #     app/MangoOverlay.exe (KHONG cai MangoMCP).
-#  3. Xuat MangoClient-Setup-2.2.2.exe + in SHA-256 de kiem chung.
+#  3. Xuat MangoClient-Setup-2.2.3.exe + in SHA-256 de kiem chung.
 #
-# Ban CustomHost (-CustomHost): cung code client 2.2.2, chi khac C# duoc
-# bien dich voi /define:CUSTOM_HOST de hien them o nhap Server host/cong;
-# exe ra la MangoClient-Setup-2.2.2-CustomHost.exe. Ban chuan khong co 2 o
-# nay, C# truyen -ServerHost mac dinh de cai zero-input.
+# 2.2.3: MOI ban deu co o nhap Server host/cong (ban chuan 2.2.2 khong co
+# o nhap va lang le dung host vi du nen may khong enroll duoc).
+# -CustomHost: exe MangoClient-Setup-2.2.3-CustomHost.exe (hanh vi nhu ban
+# chuan, giu ten file cu). -PreconfiguredHost <host>: ban NOI BO dien san
+# host, exe MangoClient-Setup-2.2.3-Preconfigured.exe, KHONG dua len GitHub.
 #
 # ENCODING GUARD (2.1.8, sau dieu tra INVESTIGATION-215-217.md): file
 # install_client.ps1 nhung trong exe 2.1.5/2.1.6/2.1.7 bi gap doi CR
@@ -42,8 +43,9 @@
 param(
     [string]$MangoMCPZip = "",
     [string]$OutDir = "",
-    [string]$Version = "2.2.2",
-    [switch]$CustomHost
+    [string]$Version = "2.2.3",
+    [switch]$CustomHost,
+    [string]$PreconfiguredHost = ""
 )
 $ErrorActionPreference = "Stop"
 $setupDir = $PSScriptRoot
@@ -104,10 +106,11 @@ function Assert-VersionMatch {
     if ($installText -notmatch [regex]::Escape("`$clientVersion = `"$Version`"")) {
         throw "VERSION_GUARD FAIL: install_client.ps1 co `$clientVersion fallback khac $Version. Hay dong bo roi build lai."
     }
-    if ($CustomHost) {
-        if ($csText -notmatch "#if CUSTOM_HOST" -or $csText -notmatch "_hostBox") {
-            throw "VERSION_GUARD FAIL: build -CustomHost nhung MangoClientSetup.cs thieu khoi #if CUSTOM_HOST / _hostBox. Hay kiem tra lai C# roi build lai."
-        }
+    if ($csText -notmatch "_hostBox" -or $csText -notmatch "EmbeddedHost") {
+        throw "VERSION_GUARD FAIL: MangoClientSetup.cs thieu o nhap Server hostname (_hostBox/EmbeddedHost) - ban 2.2.3 bat buoc co o nhap host o moi ban."
+    }
+    if ($csText -match '\-GuiPassword') {
+        throw "SECURITY_GUARD FAIL: MangoClientSetup.cs con truyen -GuiPassword qua command line (lo mat khau trong transcript). Phai truyen qua bien moi truong MANGO_GUI_PASSWORD."
     }
     Write-Host "Version OK: moi cho deu la $Version."
 }
@@ -146,7 +149,7 @@ if (-not (Test-Path "$setupDir\mango.ico")) { Write-Host "CANH BAO: khong thay $
 Test-PsScriptEncoding "$setupDir\install_client.ps1"
 Test-PsScriptEncoding "$setupDir\uninstall_client.ps1"
 Assert-VersionMatch
-if ($CustomHost) { Write-Host "Ban build: CustomHost (exe rieng, co o nhap Server host/cong; khong chua host mac dinh)." } else { Write-Host "Ban build: chuan (C# truyen Server host mac dinh de cai zero-input)." }
+if ($PreconfiguredHost) { Write-Host "Ban build: Preconfigured NOI BO (dien san host $PreconfiguredHost) - KHONG dua len GitHub." } elseif ($CustomHost) { Write-Host "Ban build: CustomHost (co o nhap Server host/cong, de trong)." } else { Write-Host "Ban build: chuan (co o nhap Server host/cong, de trong)." }
 
 # --- Tim goi MangoMCP Full (can de lay thu muc python lam runtime) ---
 if ([string]::IsNullOrWhiteSpace($MangoMCPZip)) {
@@ -222,20 +225,28 @@ $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path $csc)) {
     throw "Khong thay csc.exe tai $csc. May build can .NET Framework 4.0+ (co san tren Windows 10)."
 }
-if ($CustomHost) { $exeOut = "$OutDir\MangoClient-Setup-$Version-CustomHost.exe" } else { $exeOut = "$OutDir\MangoClient-Setup-$Version.exe" }
+if ($PreconfiguredHost) { $exeOut = "$OutDir\MangoClient-Setup-$Version-Preconfigured.exe" } elseif ($CustomHost) { $exeOut = "$OutDir\MangoClient-Setup-$Version-CustomHost.exe" } else { $exeOut = "$OutDir\MangoClient-Setup-$Version.exe" }
 $iconArg = @()
 if (Test-Path "$setupDir\mango.ico") { $iconArg = @("/win32icon:$setupDir\mango.ico") }
 $manifestArg = @()
 if (Test-Path "$setupDir\app.manifest") { $manifestArg = @("/win32manifest:$setupDir\app.manifest") }
 $defineArg = @()
-if ($CustomHost) { $defineArg = @("/define:CUSTOM_HOST") }
+$csSource = "$setupDir\MangoClientSetup.cs"
+if ($PreconfiguredHost) {
+    $defineArg = @("/define:PRECONFIGURED")
+    $csSource = Join-Path $env:TEMP "MangoClientSetup-Preconfigured.cs"
+    $csBody = [System.IO.File]::ReadAllText("$setupDir\MangoClientSetup.cs")
+    if (-not $csBody.Contains("__MANGO_PRECONFIGURED_HOST__")) { throw "Khong thay token __MANGO_PRECONFIGURED_HOST__ trong MangoClientSetup.cs." }
+    $csBody = $csBody.Replace("__MANGO_PRECONFIGURED_HOST__", $PreconfiguredHost)
+    [System.IO.File]::WriteAllText($csSource, $csBody, (New-Object System.Text.UTF8Encoding $false))
+} elseif ($CustomHost) { $defineArg = @("/define:CUSTOM_HOST") }
 & $csc /nologo /target:winexe `
     /reference:System.Windows.Forms.dll /reference:System.Drawing.dll `
     /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll `
     @iconArg @manifestArg @defineArg `
     /resource:$MangoMCPZip,MangoMCPFull.zip `
     /resource:$clientZip,MangoClient.zip `
-    /out:$exeOut "$setupDir\MangoClientSetup.cs"
+    /out:$exeOut $csSource
 if ($LASTEXITCODE -ne 0) { throw "Bien dich MangoClient-Setup.exe that bai (csc.exe ma loi $LASTEXITCODE)." }
 if (-not (Test-Path $exeOut)) { throw "Bien dich xong nhung khong thay $exeOut" }
 
@@ -257,25 +268,22 @@ try {
     throw "VERSION_GUARD FAIL: khong kiem tra duoc resource trong exe ($($_.Exception.Message)). Dung build thay vi phat hanh exe chua kiem chung."
 }
 
-# --- 2c. Kiem tra exe CustomHost khong chua thong tin ca nhan (2.1.9) ---
-# Ban CustomHost xuat ban KHONG duoc chua host mac dinh / ten rieng /
-# cach xung ho ca nhan. Quet ca chuoi ASCII va UTF-16LE (chuoi .NET
-# trong exe luu dang UTF-16LE). Chi kiem tra ban CustomHost; ban chuan
-# (noi bo) co chua host mac dinh do C# truyen -ServerHost.
-if ($CustomHost) {
-    $exeBytes = [System.IO.File]::ReadAllBytes($exeOut)
-    $exeAscii = [System.Text.Encoding]::ASCII.GetString($exeBytes)
-    $exeUtf16 = [System.Text.Encoding]::Unicode.GetString($exeBytes)
-    foreach ($bad in @("your-server.example.com")) {
+# --- 2c. Kiem tra exe public khong chua host rieng/host vi du (2.2.3) ---
+$exeBytes = [System.IO.File]::ReadAllBytes($exeOut)
+$exeAscii = [System.Text.Encoding]::ASCII.GetString($exeBytes)
+$exeUtf16 = [System.Text.Encoding]::Unicode.GetString($exeBytes)
+if ($PreconfiguredHost) {
+    if (-not ($exeAscii.Contains($PreconfiguredHost) -or $exeUtf16.Contains($PreconfiguredHost))) {
+        throw "PRECONFIGURED_GUARD FAIL: exe Preconfigured khong chua host da dien san."
+    }
+    Write-Host "Preconfigured OK: exe dien san host (noi bo, khong dua len GitHub)."
+} else {
+    foreach ($bad in @("your-server.example.com", "example.com", "__MANGO_PRECONFIGURED_HOST__")) {
         if ($exeAscii.Contains($bad) -or $exeUtf16.Contains($bad)) {
-            throw "CUSTOMHOST_GUARD FAIL: exe CustomHost con chua chuoi ca nhan '$bad'. Hay don sach ban CustomHost (C# nhanh CUSTOM_HOST + goi client) roi build lai — KHONG phat hanh exe nay."
+            throw "PUBLIC_GUARD FAIL: exe public con chua chuoi '$bad'. KHONG phat hanh exe nay."
         }
     }
-    # The public default-host placeholder must not leak into the CustomHost
-    # exe either. If you configure your own default host in
-    # MangoClientSetup.cs (standard branch), add it to the list above so
-    # this guard catches it too.
-    Write-Host "CustomHost OK: exe khong chua host/ten rieng ca nhan."
+    Write-Host "Public OK: exe khong chua host rieng/host vi du, co o nhap hostname."
 }
 
 # --- 3. Kiem chung: SHA-256 + kich thuoc ---
@@ -287,8 +295,8 @@ Write-Host "Exe : $exeOut ($( '{0:N1} MB' -f $sizeMB ))"
 Write-Host "SHA-256: $hash"
 Write-Host "Goi client zip giu lai tai: $clientZip"
 if ($CustomHost) {
-    Write-Host "Ban CustomHost: gui file exe nay cho may con, nhap Server host/cong + tai khoan + mat khau roi bam Cai dat - may se enroll vao dung Server da nhap."
+    Write-Host "Gui file exe nay cho may con, nhap Server host/cong + tai khoan + mat khau roi bam Cai dat - may se enroll vao dung Server da nhap."
 } else {
-    Write-Host "Gui file exe nay cho may con, nhap tai khoan + mat khau roi bam Cai dat - may se hien pending tren dashboard."
+    Write-Host "Gui file exe nay cho may con, nhap Server hostname + tai khoan + mat khau roi bam Cai dat - may se hien pending tren dashboard."
 }
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue

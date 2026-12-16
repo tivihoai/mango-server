@@ -1,9 +1,9 @@
-# Mango Client 2.2.2 — Setup.exe
+# Mango Client 2.2.3 — Setup.exe
 
 File cài đặt duy nhất cho máy Windows mới: copy 1 file
-`MangoClient-Setup-2.2.2.exe` sang máy đó, nhập tài khoản + mật khẩu
+`MangoClient-Setup-2.2.3.exe` sang máy đó, nhập tài khoản + mật khẩu
 (dùng để điều khiển giao diện khi cần), bấm **Cài đặt**. **Không cần
-mã đăng ký** (2.2.2 — form cài không còn ô nhập mã): máy chưa có danh
+mã đăng ký** (2.2.3 — form cài không còn ô nhập mã): máy chưa có danh
 tính tự enroll và hiện pending chờ duyệt; cài đè lên máy đã duyệt
 (config còn `machine_id` + `machine_secret`) thì giữ nguyên danh tính,
 nối tiếp không enroll lại. Config có nhưng danh tính thiếu/hỏng thì
@@ -41,10 +41,10 @@ Kết quả:
 
 | Lệnh | Exe ra |
 |---|---|
-| (không tham số) | `MangoClient-Setup-2.2.2.exe` |
-| `-CustomHost` | `MangoClient-Setup-2.2.2-CustomHost.exe` |
+| (không tham số) | `MangoClient-Setup-2.2.3.exe` |
+| `-CustomHost` | `MangoClient-Setup-2.2.3-CustomHost.exe` |
 
-Cả hai bản dùng **cùng code client 2.2.2** (cùng `MangoClient-2.2.2.zip`
+Cả hai bản dùng **cùng code client 2.2.3** (cùng `MangoClient-2.2.3.zip`
 nhúng trong exe); chỉ khác C# được biên dịch với `/define:CUSTOM_HOST`
 để hiện thêm 2 ô nhập. Kèm theo mỗi exe là SHA-256 in ra lúc build —
 ghi lại để đối chiếu.
@@ -58,9 +58,9 @@ ghi lại để đối chiếu.
   hoặc `Parser::ParseFile()` báo lỗi. (Hồi quy 2.1.5: file nguồn trên
   PC1 bị ghi lại thành `\r\r\n`, CR=940/LF=470 — xem
   `INVESTIGATION-215-217.md`.)
-- Version yêu cầu (`-Version`, mặc định `2.2.2`) không khớp ở mọi chỗ:
+- Version yêu cầu (`-Version`, mặc định `2.2.3`) không khớp ở mọi chỗ:
   `VERSION` trong `mangoclient/__init__.py` và
-  `mangoengine/server_tools.py`, chuỗi `Mango Client 2.2.2` trong
+  `mangoengine/server_tools.py`, chuỗi `Mango Client 2.2.3` trong
   `MangoClientSetup.cs` và `install_client.ps1`, `$clientVersion`
   fallback trong `install_client.ps1`. (Lỗi 2.1.5: exe build-dir nhúng
   nhầm script 2.1.6.)
@@ -84,7 +84,7 @@ Dùng khi máy con cần enroll vào một Mango Server khác (vd Server test, S
 - Chạy trực tiếp script cũng được:
   `.\install_client.ps1 -ServerHost "192.168.1.10" -ServerPort 8443 ...`
 
-### Luồng enroll không cần mã (2.2.2) dùng đúng host đã nhập
+### Luồng enroll không cần mã (2.2.3) dùng đúng host đã nhập
 
 - `client-2.0/client/mangoclient/config.py` — `server_enroll_url` dựng
   URL từ `server_host` / `server_port` / `use_tls` đọc từ
@@ -115,4 +115,4 @@ Dùng khi máy con cần enroll vào một Mango Server khác (vd Server test, S
 
 ## Trạng thái
 
-- Code 2.2.2 (chuẩn + CustomHost, enroll không cần mã) trong repo; build trên PC1, test trên máy test trước khi phát hành (bản chuẩn cài zero-input, bản CustomHost nhập host tay + để trống host phải lỗi rõ ràng; máy mới hiện pending không cần mã, cài đè máy đã duyệt giữ nguyên danh tính).
+- Code 2.2.3 (chuẩn + CustomHost, enroll không cần mã) trong repo; build trên PC1, test trên máy test trước khi phát hành (cả bản chuẩn và CustomHost đều có ô nhập Server hostname/cổng, để trống hoặc host ví dụ phải lỗi rõ ràng + để trống host phải lỗi rõ ràng; máy mới hiện pending không cần mã, cài đè máy đã duyệt giữ nguyên danh tính).

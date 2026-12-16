@@ -1,18 +1,19 @@
-// MangoClient-Setup.exe — File cai dat duy nhat cua Mango Client 2.2.2.
-// Cach dung tren may con: chi can copy 1 file MangoClient-Setup-2.2.2.exe
+// MangoClient-Setup.exe — File cai dat duy nhat cua Mango Client 2.2.3.
+// Cach dung tren may con: chi can copy 1 file MangoClient-Setup-2.2.3.exe
 // sang may do, nhap tai khoan + mat khau (dung de dieu khien giao dien
 // khi can), bam "Cai dat". Ten may tu lay tu ten may Windows, dia chi
 // Server co san trong file cai, client tu enroll len Server KHONG can
-// ma dang ky (2.2.2 — form khong con o nhap ma). May se hien pending
+// ma dang ky (2.2.3 — form khong con o nhap ma). May se hien pending
 // tren dashboard cho Quan tri vien duyet.
 //
-// Ban CustomHost (build voi -CustomHost, exe
-// MangoClient-Setup-2.2.2-CustomHost.exe): them o nhap Server host/cong
-// de cai vao Server khac; ban chuan khong co 2 o nay, C# truyen
-// -ServerHost mac dinh (xem RunInstall) de cai zero-input.
+// 2.2.3: MOI ban (chuan + CustomHost + Preconfigured) deu co o nhap
+// Server host/cong. Ban public de trong o host, nguoi cai bat buoc nhap
+// host that (host vi du bi chan). Ban Preconfigured (build noi bo voi
+// -PreconfiguredHost, KHONG dua len GitHub) dien san host nhung van sua
+// duoc truoc khi cai.
 //
 // Co che: 1 goi zip duoc nhung san trong file exe duoi dang resource:
-//   - MangoClient.zip : goi client 2.2.2 (run_client.py + gui_agent.py +
+//   - MangoClient.zip : goi client 2.2.3 (run_client.py + gui_agent.py +
 //     mangoclient/ + mangoengine/ + install_client.ps1 +
 //     uninstall_client.ps1 + server-client.example.json) + goi MangoMCP
 //     Full (chi lay thu muc python lam runtime, KHONG cai MangoMCP).
@@ -55,9 +56,14 @@ namespace MangoClientSetup
         private readonly Button _cancelBtn = new Button();
         private readonly TextBox _userBox = new TextBox();
         private readonly TextBox _passBox = new TextBox();
-#if CUSTOM_HOST
         private readonly TextBox _hostBox = new TextBox();
         private readonly TextBox _portBox = new TextBox();
+#if PRECONFIGURED
+        // Token duoc build_client_setup.ps1 thay bang host that trong
+        // ban copy tam luc build noi bo; source public khong chua host rieng.
+        private const string EmbeddedHost = "__MANGO_PRECONFIGURED_HOST__";
+#else
+        private const string EmbeddedHost = "";
 #endif
         private System.Windows.Forms.Timer _closeTimer;
         private const string MangoMCPResourceName = "MangoMCPFull.zip";
@@ -65,12 +71,8 @@ namespace MangoClientSetup
 
         public SetupForm()
         {
-#if CUSTOM_HOST
-            Text = "Mango Client 2.2.2 (Custom Host) — Nối máy vào Mango Server";
-#else
-            Text = "Mango Client 2.2.2 — Nối máy vào Mango Server";
-#endif
-            Width = 560; Height = 460;
+            Text = "Mango Client 2.2.3 — Nối máy vào Mango Server";
+            Width = 560; Height = 530;
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false; MinimizeBox = false;
@@ -81,11 +83,11 @@ namespace MangoClientSetup
             logo.Image = MangoLogo(56);
             logo.SizeMode = PictureBoxSizeMode.StretchImage;
             logo.Left = 24; logo.Top = 20; logo.Width = 56; logo.Height = 56;
-            var title = new Label { Text = "Mango Client 2.2.2", Font = new Font("Segoe UI", 18, FontStyle.Bold), Left = 92, Top = 22, AutoSize = true };
+            var title = new Label { Text = "Mango Client 2.2.3", Font = new Font("Segoe UI", 18, FontStyle.Bold), Left = 92, Top = 22, AutoSize = true };
             var sub = new Label { Text = "Nối máy này vào Mango Server — chạy ngay cả khi chưa đăng nhập", Font = new Font("Segoe UI", 10), ForeColor = Color.FromArgb(107, 114, 128), Left = 92, Top = 56, Width = 440, Height = 20 };
             var desc = new Label
             {
-                Text = "Bấm Cài đặt là xong. Client chạy bằng SYSTEM lúc Windows khởi động nên điều khiển được bằng lệnh cmd/powershell ngay cả khi chưa ai đăng nhập. Tên máy tự lấy từ tên máy Windows, địa chỉ Server đã có sẵn trong file cài.\nMáy sẽ tự hiện lên dashboard ở trạng thái chờ duyệt — Quản trị viên duyệt là nối được.\nMuốn gỡ thì vào Windows Uninstall (Cài đặt > Ứng dụng) tìm \"Mango Client\".",
+                Text = "Bấm Cài đặt là xong. Client chạy bằng SYSTEM lúc Windows khởi động nên điều khiển được bằng lệnh cmd/powershell ngay cả khi chưa ai đăng nhập. Tên máy tự lấy từ tên máy Windows, nhập địa chỉ Server ở ô bên dưới.\nMáy sẽ tự hiện lên dashboard ở trạng thái chờ duyệt — Quản trị viên duyệt là nối được.\nMuốn gỡ thì vào Windows Uninstall (Cài đặt > Ứng dụng) tìm \"Mango Client\".",
                 Font = new Font("Segoe UI", 10), Left = 24, Top = 92, Width = 496, Height = 80
             };
             var accTitle = new Label { Text = "Tài khoản dùng để điều khiển giao diện / màn hình khi cần:", Font = new Font("Segoe UI", 10, FontStyle.Bold), Left = 24, Top = 178, Width = 496, Height = 20 };
@@ -109,51 +111,39 @@ namespace MangoClientSetup
                 Font = new Font("Consolas", 10), ForeColor = Color.FromArgb(107, 114, 128), Left = 24, Top = 302, Width = 496, Height = 40
             };
 
-            // 2.2.2: KHONG con o nhap ma dang ky — may tu enroll,
+            // 2.2.3: KHONG con o nhap ma dang ky — may tu enroll,
             // hien pending tren dashboard cho Quan tri vien duyet.
 
-            _installBtn.Text = "Cài đặt"; _installBtn.Left = 24; _installBtn.Top = 350; _installBtn.Width = 230; _installBtn.Height = 42;
+            _installBtn.Text = "Cài đặt"; _installBtn.Left = 24; _installBtn.Top = 420; _installBtn.Width = 230; _installBtn.Height = 42;
             _installBtn.FlatStyle = FlatStyle.Flat; _installBtn.FlatAppearance.BorderSize = 0;
             _installBtn.BackColor = Color.FromArgb(249, 115, 22); _installBtn.ForeColor = Color.White;
             _installBtn.Font = new Font("Segoe UI", 11, FontStyle.Bold); _installBtn.Cursor = Cursors.Hand;
             _installBtn.Click += (s, e) => RunInstall();
 
-            _cancelBtn.Text = "Thoát"; _cancelBtn.Left = 266; _cancelBtn.Top = 350; _cancelBtn.Width = 100; _cancelBtn.Height = 42;
+            _cancelBtn.Text = "Thoát"; _cancelBtn.Left = 266; _cancelBtn.Top = 420; _cancelBtn.Width = 100; _cancelBtn.Height = 42;
             _cancelBtn.FlatStyle = FlatStyle.Flat; _cancelBtn.BackColor = Color.White;
             _cancelBtn.Click += (s, e) => Close();
             CancelButton = _cancelBtn; // Bam Esc cung dong cua so.
 
             _status.Text = ""; _status.Font = new Font("Segoe UI", 10); _status.ForeColor = Color.FromArgb(107, 114, 128);
-            _status.Left = 24; _status.Top = 406; _status.Width = 496; _status.Height = 20;
+            _status.Left = 24; _status.Top = 476; _status.Width = 496; _status.Height = 20;
 
             Controls.AddRange(new Control[] { logo, title, sub, desc, accTitle, userLbl, _userBox, passLbl, _passBox, accNote, info, _installBtn, _cancelBtn, _status });
-#if CUSTOM_HOST
-            // Ban CustomHost: doi nut xuong duoi de cho 2 o nhap Server
-            // host/cong; ban chuan giu nguyen bo cuc cu.
-            Height = 530;
-            desc.Text = "Bấm Cài đặt là xong. Client chạy bằng SYSTEM lúc Windows khởi động nên điều khiển được bằng lệnh cmd/powershell ngay cả khi chưa ai đăng nhập. Nhập Server host/cổng bên dưới — máy sẽ enroll vào đúng Server đó.\nMáy sẽ tự hiện lên dashboard ở trạng thái chờ duyệt — Quản trị viên duyệt là nối được.\nMuốn gỡ thì vào Windows Uninstall (Cài đặt > Ứng dụng) tìm \"Mango Client\".";
             info.Top = 372;
-            // Ban CustomHost: khong hien host mac dinh nao — nguoi cai
-            // phai nhap host cua Server minh (xem o nhap ben duoi).
-            info.Text = "Máy này: " + Environment.MachineName + "\nServer: (nhập host/cổng bên dưới)";
-            _installBtn.Top = 420; _cancelBtn.Top = 420;
-            _status.Top = 476;
+            info.Text = "Máy này: " + Environment.MachineName
+                + (EmbeddedHost.Length > 0 ? "\nServer: https://" + EmbeddedHost + ":8443 (đã điền sẵn, sửa được)" : "\nServer: (nhập host/cổng bên dưới)");
             var hostLbl = new Label { Text = "Server host:", Font = new Font("Segoe UI", 10), Left = 24, Top = 302, Width = 110, Height = 22 };
-            _hostBox.Text = ""; _hostBox.Font = new Font("Segoe UI", 10);
+            _hostBox.Text = EmbeddedHost; _hostBox.Font = new Font("Segoe UI", 10);
             _hostBox.Left = 140; _hostBox.Top = 300; _hostBox.Width = 260; _hostBox.Height = 24;
             var portLbl = new Label { Text = "Cổng:", Font = new Font("Segoe UI", 10), Left = 24, Top = 332, Width = 110, Height = 22 };
             _portBox.Text = "8443"; _portBox.Font = new Font("Segoe UI", 10);
             _portBox.Left = 140; _portBox.Top = 330; _portBox.Width = 100; _portBox.Height = 24;
             var hostNote = new Label
             {
-                Text = "Máy này sẽ enroll vào đúng Server đã nhập (ghi vào server-client.json). BẮT BUỘC nhập Server host — để trống sẽ báo lỗi và dừng cài đặt. Chỉ nhập host/IP trần (không https://, không :cổng).",
-                Font = new Font("Segoe UI", 9), ForeColor = Color.FromArgb(107, 114, 128), Left = 248, Top = 332, Width = 272, Height = 32
+                Text = "BẮT BUỘC nhập Server hostname thật (vd mangomcpserver.ten-mien-cua-ban). Host ví dụ sẽ bị chặn. Chỉ nhập host/IP trần, không https://.",
+                Font = new Font("Segoe UI", 9), ForeColor = Color.FromArgb(107, 114, 128), Left = 248, Top = 332, Width = 272, Height = 40
             };
             Controls.AddRange(new Control[] { hostLbl, _hostBox, portLbl, _portBox, hostNote });
-#else
-            // Ban chuan (noi bo): hien Server mac dinh cua minh.
-            info.Text = "Máy này: " + Environment.MachineName + "\nServer: https://your-server.example.com";
-#endif
         }
 
         // Logo qua xoai that: lay icon nhung san trong file exe (mango.ico, qua
@@ -327,18 +317,35 @@ namespace MangoClientSetup
                     "Mango Client — Chưa có mật khẩu", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
                 if (dr != DialogResult.OK) return;
             }
-#if CUSTOM_HOST
             string serverHost = (_hostBox.Text ?? "").Trim();
             string serverPortText = (_portBox.Text ?? "").Trim();
             int serverPort = 8443;
-            // 2.1.9: KHONG fallback ve host mac dinh nao nua. De trong
-            // host thi bao loi ro rang va dung — khong duoc lang le dung
-            // host cua rieng ai (loi ban 2.1.8: de trong thi tu dung
-            // host mac dinh trong code).
+            // Chap nhan dan ca URL day du: bo scheme + duong dan phia sau.
+            if (serverHost.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) serverHost = serverHost.Substring(8);
+            else if (serverHost.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) serverHost = serverHost.Substring(7);
+            int slash = serverHost.IndexOf('/');
+            if (slash >= 0) serverHost = serverHost.Substring(0, slash);
+            // Host kem :cong thi tach cong ra o cong.
+            int colon = serverHost.LastIndexOf(':');
+            if (colon > 0)
+            {
+                string ptxt = serverHost.Substring(colon + 1);
+                int pnum;
+                if (int.TryParse(ptxt, out pnum)) { serverPortText = ptxt; serverHost = serverHost.Substring(0, colon); }
+            }
             if (serverHost.Length == 0)
             {
-                MessageBox.Show("Chưa nhập Server host. Nhập host/IP của Mango Server cần nối tới (vd may-chu.example.com hoặc 192.168.1.10), rồi bấm Cài đặt.",
-                    "Mango Client — Thiếu Server host", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Chưa nhập Server hostname. Nhập hostname/IP của Mango Server cần nối tới (vd mangomcpserver.ten-mien-cua-ban), cổng 8443, rồi bấm Cài đặt.",
+                    "Mango Client — Thiếu Server hostname", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                _hostBox.Focus();
+                return;
+            }
+            string hostLower = serverHost.ToLowerInvariant();
+            if (hostLower == "example.com" || hostLower.EndsWith(".example.com") || hostLower.StartsWith("your-server.") || hostLower == "your-server")
+            {
+                MessageBox.Show("Server hostname đang là địa chỉ ví dụ (" + serverHost + ") nên máy sẽ không nối được. Hãy nhập hostname thật của Mango Server của bạn.",
+                    "Mango Client — Host ví dụ không dùng được", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                _hostBox.Focus(); _hostBox.SelectAll();
                 return;
             }
             if (!int.TryParse(serverPortText, out serverPort) || serverPort < 1 || serverPort > 65535)
@@ -347,13 +354,12 @@ namespace MangoClientSetup
                     "Mango Client — Cổng sai", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            if (serverHost.IndexOfAny(new char[] { ' ', '/', '\\', ':' }) >= 0)
+            if (serverHost.IndexOfAny(new char[] { ' ', '/', '\\', ':', '_', '@' }) >= 0)
             {
-                MessageBox.Show("Server host không hợp lệ (không chứa khoảng trắng, /, \\ hay :). Nhập host/IP trần, vd may-chu.example.com hoặc 192.168.1.10 (chưa hỗ trợ IPv6 ở ô này).",
+                MessageBox.Show("Server hostname không hợp lệ. Nhập host/IP trần, vd mangomcpserver.ten-mien-cua-ban hoặc 192.168.1.10 (chưa hỗ trợ IPv6 ở ô này).",
                     "Mango Client — Host sai", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-#endif
             SetBusy(true);
             string tempRoot = "";
             try
@@ -392,20 +398,14 @@ namespace MangoClientSetup
                     + " -MangoMCPDir \"" + pkgMango + "\""
                     + " -ClientSrc \"" + pkgClient + "\""
                     + " -GuiUser " + PsQuote(guiUser)
-                    + " -GuiPassword " + PsQuote(guiPass);
-#if CUSTOM_HOST
-                args += " -ServerHost " + PsQuote(serverHost)
+                    + " -ServerHost " + PsQuote(serverHost)
                     + " -ServerPort " + serverPort;
-#else
-                // Ban chuan (dung cho may cua minh): truyen -ServerHost
-                // mac dinh tuong minh de cai zero-input. Host mac dinh
-                // nay chi co trong ban chuan (noi bo), KHONG co trong
-                // ban CustomHost xuat ban.
-                args += " -ServerHost " + PsQuote("your-server.example.com")
-                    + " -ServerPort 8443";
-#endif
+                // Mat khau GUI KHONG truyen qua command line (se lo trong
+                // transcript/process list): truyen qua bien moi truong cua
+                // tien trinh con, install_client.ps1 doc roi xoa ngay.
                 ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", args);
                 psi.UseShellExecute = false;
+                psi.EnvironmentVariables["MANGO_GUI_PASSWORD"] = guiPass;
                 Process proc = Process.Start(psi);
                 proc.WaitForExit();
                 if (proc.ExitCode != 0)
@@ -424,7 +424,7 @@ namespace MangoClientSetup
                     // OK moi dong, Quan tri vien khong bam thi cua so van mo va an phim
                     // go vao o nhap tai khoan/mat khau. Hien trang thai "xong"
                     // 2.5 giay roi dong bang timer.
-                    _status.Text = "Cài đặt Mango Client 2.2.2 xong! Tài khoản '" + guiUser + "' đã lưu; máy đang tự enroll lên Server — vào dashboard duyệt là nối được. Cửa sổ sẽ tự đóng...";
+                    _status.Text = "Cài đặt Mango Client 2.2.3 xong! Tài khoản '" + guiUser + "' đã lưu; máy đang tự enroll lên Server — vào dashboard duyệt là nối được. Cửa sổ sẽ tự đóng...";
                     _installBtn.Enabled = false; _cancelBtn.Enabled = false;
                     Application.DoEvents();
                     if (_closeTimer != null) { _closeTimer.Stop(); _closeTimer.Dispose(); }

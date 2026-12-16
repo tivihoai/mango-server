@@ -3,6 +3,22 @@
 All notable changes to Mango Server and Mango Client are documented here.
 Versions follow the pair `Server x.y.z + Client a.b.c`.
 
+## Client Win 2.2.3 — 2026-12-17 — Sửa installer không có ô nhập Server hostname
+
+- **Ô nhập Server hostname/cổng ở mọi bản Windows** (chuẩn, CustomHost,
+  Preconfigured nội bộ điền sẵn nhưng sửa được). Bản chuẩn 2.2.2 trên
+  GitHub không có ô nhập và lặng lẽ dùng host ví dụ nên máy không
+  enroll được — nay để trống hoặc host `*.example.com` bị chặn ngay
+  trong GUI và trong `install_client.ps1`. Cài đè config cũ đang trỏ
+  host ví dụ/host khác sẽ xoá danh tính cũ và enroll mới (pending).
+- Bước 8/8 không còn chết vì ACL: version đọc từ gói nguồn trước khi
+  siết ACL `C:\MangoClient`, lỗi đăng ký Uninstall chỉ cảnh báo.
+- Mật khẩu GUI truyền qua biến môi trường tiến trình con, không còn
+  nằm trên command line/transcript cài đặt.
+- Log bước 3 hiện đúng version; kiểm tra `websockets`/`certifi` lặng,
+  không in traceback; chờ `client.log` tối đa 30 giây kèm trạng thái Task.
+- Server giữ nguyên 1.3.2; Mac 2.2.4 / Linux 2.2.3 không đổi.
+
 ## Server 1.3.2 + Client Win 2.2.2 / Mac 2.2.4 / Linux 2.2.3 — 2026-12-16 — Bỏ mã đăng ký, duyệt máy trên Server
 
 - **Setup tự do, không cần mã đăng ký:** cài client là máy tự enroll,
@@ -89,7 +105,7 @@ thực cùng chạy song song trên `/mcp`.
 ### Server 1.3.0 — merge live 1.2.3 + sửa persistence (2026-12-05)
 
 Máy live đã tìm thấy (máy `MCPServer`, qua kết nối MCP trực tiếp
-`https://mango.example.com/mcp`) và code live 1.2.3 đã sync về
+`https://mcpserver.example.com/mcp`) và code live 1.2.3 đã sync về
 `mangoserver-123-live/`. Phát hiện quan trọng: **live 1.2.3 không có
 đợt hardening 01-12** (mật khẩu SHA-256 tối thiểu 4 ký tự, không CSRF,
 không ký gói Ed25519, `init_server.py` ghi cứng mật khẩu "[redacted weak legacy password]") nên
