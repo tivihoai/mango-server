@@ -1,4 +1,9 @@
-﻿# Cai dat Mango Client 2.2.3 len may con Windows.
+﻿# Cai dat Mango Client 2.2.4 len may con Windows.
+# 2.2.4: sua goc loi ACL - siet ACL kem /T lam file con (pythonw.exe)
+# DACL rong, SYSTEM khong chay duoc client (LastTaskResult
+# 2147942405) ma installer van bao XONG. Nay chi siet thu muc goc,
+# reset cac muc con thua ke tu goc + kiem chung ACL file mau chua
+# SYSTEM; buoc 7 that bai thi bao CAI CHUA HOAN TAT (exit 1).
 # Chay sau khi MangoClient-Setup.exe giai nen goi (hoac chay truc tiep):
 #   powershell -ExecutionPolicy Bypass -File .\install_client.ps1 `
 #     -MangoMCPDir "<thu muc goi MangoMCP Full da giai nen>" `
@@ -126,7 +131,7 @@ if (-not (Test-Path "$ClientSrc\gui_agent.py")) {
 # 2.2.3: doc version tu goi nguon NGAY tu dau (truoc khi siet ACL o
 # buoc 6) - buoc 8 khong duoc doc file trong InstallDir nua vi ACL
 # SYSTEM+Administrators co the chan ca tien trinh cai (loi 2.2.2).
-$clientVersion = "2.2.3"
+$clientVersion = "2.2.4"
 try {
     $srcInit = "$ClientSrc\mangoclient\__init__.py"
     if (Test-Path $srcInit) {
@@ -539,20 +544,58 @@ Register-ScheduledTask -TaskName "MangoClient" -Action $action -Trigger $trigger
     -Principal $principal -Settings $settings -Force | Out-Null
 Ok "Da dang ky Task MangoClient (chay luc Windows khoi dong bang SYSTEM, an, pythonw.exe; tu chay lai toi da 3 lan neu crash)."
 
-# ---------- 6b. Siet ACL thu muc cai dat (2.2.1) ----------
-# server-client.json chua secret ma hoa DPAPI + mat khau Windows â€” chi
-# SYSTEM (client chay) + Administrators duoc doc. /T ap dung cho ca file
-# da co san (nang cap tai cho). Chi canh bao neu that bai, khong dung cai.
+# ---------- 6b. Siet ACL thu muc cai dat (2.2.1, sua goc o 2.2.4) ----------
+# server-client.json chua secret ma hoa DPAPI + mat khau Windows - chi
+# SYSTEM (client chay) + Administrators duoc doc.
+# LOI 2.2.3 (may DESKTOP-NFBO03M): siet ACL kem /T lam cac FILE con
+# (vd python\pythonw.exe) co DACL RONG - thu muc goc dung nhung SYSTEM
+# khong chay duoc pythonw.exe, Task tra LastTaskResult=2147942405
+# (0x80070005 Access denied), client khong enroll ma installer van
+# bao XONG. Da tai hien dung loi nay tren PC1.
+# SUA 2.2.4: chi siet thu muc GOC (KHONG /T), roi reset CAC MUC CON
+# ("$InstallDir\*") de chung thua ke lai tu goc. KHONG reset chinh goc
+# bang icacls $InstallDir /reset /T /C: lenh do reset ca goc ve thua ke
+# tu thu muc cha, go luon siet ACL goc (da kiem chung tren PC1).
+# Sau do kiem chung ACL file mau phai chua SYSTEM; khong chua thi canh
+# bao ro kem lenh sua tay. Chi canh bao neu that bai, khong dung cai
+# (buoc 7 se bat loi neu client khong chay duoc).
 try {
-    $aclOut = & icacls $InstallDir /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" /T 2>&1
-    if ($LASTEXITCODE -ne 0) { Warn "Khong siet duoc ACL $InstallDir ($aclOut) - kiem tra tay." } else { Ok "Da siet ACL $InstallDir (chi SYSTEM + Administrators)." }
+    $aclOut = & icacls $InstallDir /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        Warn "Khong siet duoc ACL goc $InstallDir ($aclOut) - kiem tra tay. Sua tay (PowerShell Admin): icacls $InstallDir\* /reset /T /C"
+    } else {
+        $resetOut = & icacls "$InstallDir\*" /reset /T /C 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Warn "Reset ACL cac muc con trong $InstallDir that bai ($resetOut). Sua tay (PowerShell Admin): icacls $InstallDir\* /reset /T /C roi chay lai Task MangoClient."
+        } else {
+            $aclSample = "$InstallDir\python\pythonw.exe"
+            if (-not (Test-Path $aclSample)) { $aclSample = "$InstallDir\run_client.py" }
+            $sampleHasSystem = $false
+            try {
+                $sampleAcl = Get-Acl -Path $aclSample -ErrorAction Stop
+                foreach ($ace in $sampleAcl.Access) {
+                    $idRef = [string]$ace.IdentityReference
+                    if (($idRef -match "SYSTEM" -or $idRef -eq "S-1-5-18") -and $ace.AccessControlType -eq "Allow") { $sampleHasSystem = $true }
+                }
+            } catch { $sampleHasSystem = $false }
+            if ($sampleHasSystem) {
+                Ok "Da siet ACL $InstallDir (goc chi SYSTEM + Administrators; file/thu muc con thua ke tu goc, da kiem chung $aclSample chua SYSTEM)."
+            } else {
+                Warn "ACL file mau $aclSample KHONG chua SYSTEM sau khi siet - client chay bang SYSTEM co the khong chay duoc (LastTaskResult 2147942405). Sua tay (PowerShell Admin): icacls $InstallDir\* /reset /T /C roi chay lai Task: Start-ScheduledTask -TaskName MangoClient"
+            }
+        }
+    }
 } catch {
-    Warn "Khong siet duoc ACL $InstallDir ($_) - kiem tra tay."
+    Warn "Khong siet duoc ACL $InstallDir ($_) - kiem tra tay. Sua tay (PowerShell Admin): icacls $InstallDir\* /reset /T /C"
 }
 
 # ---------- 7. Chay client lan dau ----------
 Step "7/8 - Chay client lan dau (tu enroll khong can ma neu chua co danh tinh)"
 Write-Host "Dang chay client bang Task MangoClient (ghi log vao $InstallDir\client.log)..."
+# 2.2.4: co danh dau cai chua hoan tat - buoc 7 that bai thi tong ket
+# cuoi KHONG bao XONG va exit 1 de GUI khong bao xong gia (loi 2.2.3).
+$installIncomplete = $false
+$installFailReason = ""
 Start-ScheduledTask -TaskName "MangoClient"
 $logPath = "$InstallDir\client.log"
 $logText = ""
@@ -563,21 +606,41 @@ for ($i = 0; $i -lt 6; $i++) {
     } catch { $logText = "" }
     if ($logText) { break }
 }
+$lastTaskResult = $null
 try {
     $taskInfo = Get-ScheduledTaskInfo -TaskName "MangoClient" -ErrorAction SilentlyContinue
-    if ($taskInfo) { Write-Host "Task MangoClient: LastRunTime=$($taskInfo.LastRunTime) LastTaskResult=$($taskInfo.LastTaskResult)" }
+    if ($taskInfo) {
+        $lastTaskResult = $taskInfo.LastTaskResult
+        Write-Host "Task MangoClient: LastRunTime=$($taskInfo.LastRunTime) LastTaskResult=$lastTaskResult"
+    }
 } catch { }
+# 2147942405 = 0x80070005 (Access denied); PowerShell co the tra dang
+# co dau -2147024891 tuy kieu du lieu - bat ca hai dang.
+$taskAccessDenied = ($lastTaskResult -eq 2147942405 -or $lastTaskResult -eq -2147024891)
+if ($taskAccessDenied) {
+    $installIncomplete = $true
+    $installFailReason = "Task MangoClient tra LastTaskResult=2147942405 (0x80070005 Access denied) - SYSTEM khong chay duoc pythonw.exe, thuong do ACL file con trong $InstallDir bi rong (loi ACL 2.2.3). Client CHUA enroll duoc."
+    Warn $installFailReason
+    Warn "Sua tay (PowerShell Admin): icacls $InstallDir\* /reset /T /C roi chay lai Task: Start-ScheduledTask -TaskName MangoClient"
+}
 if ($logText) {
     Write-Host "--- 20 dong cuoi client.log ---"
     ($logText -split "`r?`n" | Select-Object -Last 20) | ForEach-Object { Write-Host "  $_" }
     Write-Host "--- het log ---"
     if ($logText -match "Enroll that bai") {
         Warn "Enroll that bai - kiem tra may con co toi duoc $ServerUrl khong (mang / Cloudflare Tunnel tren Server), roi chay lai Task MangoClient. (Khong can ma dang ky.)"
+    } elseif ($taskAccessDenied) {
+        Warn "client.log o tren co the la log CU cua lan cai truoc - lan chay nay da bi Access denied (LastTaskResult 2147942405), client chua chay lai duoc."
     } else {
         Ok "Client dang chay. Vao dashboard cua Server kiem tra may '$MachineName' o trang thai cho duyet, roi nho Quan tri vien duyet."
     }
 } else {
-    Warn "Chua doc duoc client.log sau 30 giay (client khoi dong cham, hoac ACL thu muc cai dat chan doc log). Kiem tra Task MangoClient trong Task Scheduler va dashboard Server xem may '$MachineName' da hien pending chua."
+    $installIncomplete = $true
+    if (-not $installFailReason) {
+        $installFailReason = "Chua doc duoc client.log sau 30 giay (client khoi dong cham, hoac ACL thu muc cai dat chan chay/doc log). Kiem tra Task MangoClient trong Task Scheduler va dashboard Server xem may '$MachineName' da hien pending chua."
+    }
+    Warn $installFailReason
+    Warn "Neu Task tra LastTaskResult 2147942405 (Access denied): sua tay (PowerShell Admin): icacls $InstallDir\* /reset /T /C roi chay lai Task: Start-ScheduledTask -TaskName MangoClient"
 }
 
 # ---------- 8. Dang ky Uninstall (hien trong Windows Uninstall) ----------
@@ -585,7 +648,7 @@ Step "8/8 - Dang ky Mango Client trong Windows Uninstall"
 # $clientVersion da doc tu goi nguon o dau script (truoc khi siet ACL).
 # TUYET DOI khong doc file trong $InstallDir o day: ACL buoc 6 co the
 # chan doc va loi phai khong duoc lam hong ca lan cai (loi 2.2.2).
-if (-not $clientVersion) { $clientVersion = "2.2.3" }
+if (-not $clientVersion) { $clientVersion = "2.2.4" }
 $uninstKey = "MangoClient"
 $uninstExe = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$InstallDir\uninstall_client.ps1`""
 $iconPath = "$InstallDir\mango.ico"
@@ -618,6 +681,21 @@ foreach ($base in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
 if (-not $regOK) { Warn "Khong dang ky duoc Uninstall - app se khong hien trong Windows Uninstall." }
 
 Write-Host ""
+if ($installIncomplete) {
+    Write-Host "=== CAI CHUA HOAN TAT! Mango Client $clientVersion da copy code nhung client CHUA chay/enroll duoc ==="
+    Write-Host "Ly do         : $installFailReason"
+    Write-Host "Sua tay       : mo PowerShell Admin, chay: icacls $InstallDir\* /reset /T /C"
+    Write-Host "Sau do chay lai Task: Start-ScheduledTask -TaskName MangoClient"
+    Write-Host "Server        : $ServerUrl"
+    Write-Host "Ten may       : $MachineName"
+    Write-Host "Client        : $InstallDir"
+    Write-Host "Cau hinh      : $clientJsonPath"
+    Write-Host "Nhat ky       : $logPath"
+    Write-Host "Chua thay may '$MachineName' tren dashboard thi dung coi nhu cai xong - sua theo tren roi kiem tra lai pending/online."
+    # Exit 1 de Setup.exe (GUI) bao loi thay vi bao xong gia.
+    $LASTEXITCODE = 1
+    exit 1
+}
 Write-Host "=== XONG! Mango Client $clientVersion da cai tren may nay ==="
 Write-Host "Server        : $ServerUrl"
 Write-Host "Ten may       : $MachineName"
