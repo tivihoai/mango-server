@@ -298,7 +298,7 @@ for ($i = 1; $i -le 10; $i++) {
         $resp = Invoke-WebRequest -Uri $healthUrl -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
         $body = $resp.Content
         Write-Host "  /health lan $i : $body"
-        if ($body -match '"version"\s*:\s*"1\.3\.2"') { $healthOk = $true; break }
+        if ($body -match '"version"\s*:\s*"1\.3\.3"') { $healthOk = $true; break }
         if ($body -match '"status"\s*:\s*"ok"') { $healthOk = $true; break }
     } catch {
         Write-Host "  /health lan $i : chua tra loi ($($_.Exception.Message))"

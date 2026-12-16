@@ -101,7 +101,7 @@ if (-not (Test-Path "$serverDir\mangoserver\auth.py")) {
     throw "Khong thay code server 1.3.3 tai $serverDir (thieu mangoserver\auth.py)."
 }
 $verText = Get-Content "$serverDir\mangoserver\__init__.py" -Raw
-if ($verText -notmatch 'VERSION\s*=\s*"1\.3\.2"') {
+if ($verText -notmatch 'VERSION\s*=\s*"1\.3\.3"') {
     throw "VERSION trong mangoserver\__init__.py khong phai 1.3.3 - hay kiem tra lai truoc khi build."
 }
 if (-not (Test-Path "$setupDir\MangoServerSetup.cs")) { throw "Thieu $setupDir\MangoServerSetup.cs" }
