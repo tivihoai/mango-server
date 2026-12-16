@@ -94,7 +94,7 @@ class TestMcpCompat(unittest.TestCase):
                         res = await session.initialize()
                         return res
         res = asyncio.run(_raw())
-        self.assertEqual(res.serverInfo.version, "1.3.2")
+        self.assertEqual(res.serverInfo.version, "1.3.3")
         self.assertEqual(res.serverInfo.name, "Mango Server")
         self.assertEqual(res.protocolVersion, "2025-06-18")
 

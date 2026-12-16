@@ -66,6 +66,61 @@ for _group, _tools in TOOL_GROUPS.items():
 # lạ/đánh máy sai ngay từ server thay vì để máy mới báo lỗi.
 ALL_TOOLS = frozenset(_TOOL_TO_GROUP)
 
+# ----- Scope profile khi duyệt máy (1.3.3) -----
+# Duyệt máy trên dashboard: Server gán desired_scope theo profile,
+# mặc định "full" (toàn bộ tool Server biết — 100 tool, khớp số tool
+# máy Windows báo cáo; engine Windows có hàm cho cả 100, kể cả
+# tunnel_info chỉ còn trả thông báo "đã gỡ"). Máy macOS/Linux nhận
+# full vẫn an toàn: tool không có trên nền tảng đó trả
+# PLATFORM_UNSUPPORTED rõ ràng thay vì chạy. Admin muốn thu hẹp thì
+# chọn "restricted" lúc duyệt (hoặc đặt desired_scope tay sau đó).
+# Máy pending vẫn không gọi được tool nào — profile chỉ áp khi duyệt.
+FULL_SCOPE = sorted(ALL_TOOLS)
+
+# Profile "restricted": đúng scope mặc định thu hẹp 62 tool của client
+# Windows 2.2.1-2.2.3 (34 read + 28 control cơ bản; KHÔNG có
+# powershell/run_command/ghi-xóa file/quản trị). Giữ nguyên danh sách
+# này để máy duyệt restricted hành xử như mặc định cũ.
+RESTRICTED_SCOPE = sorted([
+    # read (34)
+    "auto_logon_status", "clipboard_get_text", "control_status",
+    "count_color_on_screen", "desktop_clipboard_get", "desktop_find",
+    "desktop_get", "desktop_list_apps", "desktop_list_windows",
+    "desktop_snapshot", "desktop_status", "display_inventory",
+    "find_color_on_screen", "find_controls", "find_text_on_screen",
+    "get_control_text", "get_pixel_color", "list_directory",
+    "list_processes", "list_windows", "list_workflows", "lock_status",
+    "mango_status", "read_text_file", "read_window_text", "screenshot",
+    "screen_preview", "search_files", "stat_file", "system_info",
+    "ui_find", "ui_get_text", "ui_tree", "user_list",
+    # control cơ bản (28)
+    "activate_or_launch", "clipboard_set_text", "close_window",
+    "desktop_click", "desktop_clipboard_set", "desktop_double_click",
+    "desktop_focus_window", "desktop_launch", "desktop_press",
+    "desktop_right_click", "desktop_scroll", "desktop_type",
+    "desktop_wait", "focus_window", "keyboard_hotkey", "keyboard_type",
+    "launch_application", "mouse_click", "mouse_move", "mouse_scroll",
+    "notify_on_screen", "open_path", "scroll_at", "send_keys",
+    "set_busy_overlay", "set_window_state", "snapshot", "wait_for_window",
+])
+
+SCOPE_PROFILES = {
+    "full": FULL_SCOPE,
+    "restricted": RESTRICTED_SCOPE,
+}
+DEFAULT_SCOPE_PROFILE = "full"
+
+
+def scope_for_profile(profile):
+    """Danh sách tool (bản sao) của 1 scope profile, hoặc None nếu
+    profile không hợp lệ. Profile rỗng/None = mặc định "full"."""
+    if profile is None or profile == "":
+        profile = DEFAULT_SCOPE_PROFILE
+    if not isinstance(profile, str):
+        return None
+    tools = SCOPE_PROFILES.get(profile)
+    return list(tools) if tools is not None else None
+
 
 def tool_group(tool: str) -> str:
     """Nhóm quyền của 1 tool. Tool lạ => 'admin' (fail-closed)."""

@@ -14,5 +14,9 @@ Mới ở 1.3.0: OAuth 2.0 cho Gemini/MCP client chuẩn (xem oauth.py).
 Mới ở 1.3.2: máy mới enroll KHÔNG cần mã đăng ký — cài client xong máy
 tự xuất hiện ở trạng thái pending, quản trị viên duyệt trên dashboard
 thì mới điều khiển được (mã đăng ký cũ vẫn dùng được nếu client gửi).
+
+Mới ở 1.3.3: duyệt máy gán scope mặc định Full (toàn bộ 100 tool);
+admin có thể chọn Restricted (62 tool thu hẹp cũ) lúc duyệt. Máy
+pending vẫn không gọi được tool nào.
 """
-VERSION = "1.3.2"
+VERSION = "1.3.3"

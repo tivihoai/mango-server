@@ -469,9 +469,10 @@ if ($hasIdentity) {
     $cfg | Add-Member -NotePropertyName "machine_secret" -NotePropertyValue "" -Force
     $cfg | Add-Member -NotePropertyName "secret_created_at" -NotePropertyValue 0 -Force
 }
-# 2.2.1: KHONG tu them tool admin nao vao scope nua (scope mac dinh chi
-# 62 tool; config_set_user_password / powershell / registry_set chi bat
-# tay khi that su can). Giu nguyen server_allowed_tools trong file.
+# Scope: cai moi lay server-client.example.json (full 100 tool tu
+# Server 1.3.3; may pending khong goi duoc tool nao cho toi khi admin
+# duyet, luc duyet Server gan desired_scope Full/Restricted ghi de).
+# Cai de: giu nguyen server_allowed_tools trong file cu.
 # 2.1.1: luu tai khoan/mat khau dieu khien giao dien (neu co nhap luc cai).
 # Chi luu khi co ca user + password (LogonUser can mat khau that). Neu
 # khong nhap thi giu danh sach users cu (neu co), canh bao neu rong.

@@ -3,6 +3,30 @@
 All notable changes to Mango Server and Mango Client are documented here.
 Versions follow the pair `Server x.y.z + Client a.b.c`.
 
+## Server 1.3.3 — 2026-12-17 — Duyệt máy gán scope Full mặc định
+
+- **Duyệt máy = Full scope mặc định:** bấm Duyệt trên dashboard, Server
+  gán `desired_scope` toàn bộ 100 tool (`scope_profile: "full"`, gồm
+  `powershell`/`run_command`/ghi-xóa file/quản trị) và gửi
+  `apply_scope` ngay nếu máy online (offline nhận qua
+  `heartbeat_ack`). Admin chọn **Restricted** ngay ở nút Duyệt thì
+  scope thu hẹp 62 tool cũ (không có `powershell`...). API:
+  `POST /api/machines/{id}/approve` nhận body tùy chọn
+  `{"scope_profile": "full"|"restricted"}` (không gửi = full, profile
+  lạ = 400); audit ghi profile + số tool. Danh sách máy hiện
+  profile/số tool; đặt scope tay thì profile thành `custom`.
+- Máy **pending vẫn không gọi được tool nào** như cũ — duyệt mới là
+  cổng. Nhóm quyền của token Agent/OAuth không đổi (vẫn
+  read/control/files/admin, cả 2 lớp đều phải cho phép).
+- **Scope mặc định phía client** (áp cho bản client build tiếp theo;
+  gói Win 2.2.4 đã build trước thay đổi này, chưa bump version client): Windows 62 → **100 tool** (full, khớp
+  `ALL_TOOLS` của Server), Linux 40 → **59 tool** (toàn bộ tool Linux
+  chạy thật; loại desktop_*/stub/`tunnel_info`), macOS giữ nguyên
+  **86 tool** (đã là full macOS). File `server-client.example.json`
+  Windows/Linux cập nhật theo. Máy đã cài giữ scope cũ trong file
+  cho tới khi duyệt lại hoặc đặt scope trên dashboard — Server ghi
+  đè bằng `desired_scope` lúc duyệt.
+
 ## Client Win 2.2.4 — 2026-12-17 — Sửa gốc lỗi ACL installer (file con DACL rỗng)
 
 - **Lỗi 2.2.3 trên máy thật (DESKTOP-NFBO03M):** installer báo xong

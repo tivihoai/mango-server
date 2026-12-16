@@ -140,7 +140,8 @@ systemctl --user status mango-client.service
 
 # 2. Dashboard: máy hiện online, đúng tên, đúng bản 2.2.3.
 
-# 3. Thử vài tool từ dashboard / Server (theo scope mặc định 40 tool):
+# 3. Thử vài tool từ dashboard / Server (sau khi duyệt, scope Full
+#    mặc định 59 tool từ Server 1.3.3):
 #    - system_info, list_processes, list_windows, screenshot
 #    - mouse_move / keyboard_type (sau khi cài xdotool, phien X11)
 #    - clipboard_get_text / clipboard_set_text (sau khi cài xclip)
@@ -190,7 +191,7 @@ Xóa: service systemd, code, config, secret trong Secret Service, log.
 Không xóa Python hay `websockets`/`certifi`. **Nhớ xóa máy trên
 dashboard nữa.**
 
-## Tool nào chạy được, tool nào chưa (scope mặc định: 40 tool)
+## Tool nào chạy được, tool nào chưa (scope mặc định Full: 59 tool)
 
 Chạy thật trên Linux — `system_info` (`/proc/cpuinfo`/`/proc/meminfo`/
 `df`/`ps`/`lspci`), `list_processes` (`ps`), `list_windows` +
@@ -213,7 +214,9 @@ giải mã PNG thuần Python), `mouse_move`/`mouse_click`/`mouse_drag`/
 `set_display_resolution` (`xrandr`, X11), `run_workflow`/`save_workflow`/
 `list_workflows`/`run_saved_workflow`/`delete_workflow`,
 `input_sequence`, `mango_status`, `control_status`, `lock_status`,
-`tunnel_info` (báo Shell Tunnel đã gỡ, như bản Windows).
+`control_login`/`control_logout`, `auto_logon_status` (chỉ đọc).
+`tunnel_info` không nằm trong scope mặc định (Shell Tunnel đã gỡ,
+như bản macOS).
 
 Stub rõ ràng (trả `PLATFORM_UNSUPPORTED`, không crash) — mở dashboard
 đặt scope gọi các tool này sẽ nhận lỗi có hướng dẫn thay thế:
@@ -232,8 +235,6 @@ Stub rõ ràng (trả `PLATFORM_UNSUPPORTED`, không crash) — mở dashboard
   `user_set_default`/`switch_user`/`config_set_user_password`: quản trị
   tài khoản/mật khẩu Linux cần root + làm tay (Settings / `useradd`).
   `auto_logon_status` đọc được qua `/etc/gdm3/custom.conf` (chỉ đọc).
-- `mouse_drag`/`mouse_path` chạy được nhưng chưa đưa vào scope mặc định
-  (đồng bộ với bản Windows/macOS — bật tay trên dashboard nếu cần).
 
 ## Secret lưu ở đâu (bảo mật)
 
@@ -291,7 +292,7 @@ MangoClient-2.2.3-linux.zip        (flat — không có thư mục gốc, giốn
 │   │                               + tự sửa lỗi 2.2.2: watchdog, dispatch nền,
 │   │                               fallback, file heartbeat)
 │   ├── selfheal.py                (Watchdog + HeartbeatFile + load_settings, stdlib only)
-│   ├── config.py                  (config + scope mặc định Linux 40 tool + selfheal)
+│   ├── config.py                  (config + scope mặc định Linux 59 tool + selfheal)
 │   ├── ed25519_verify.py          (verify chữ ký Ed25519, y hệt bản Windows/Mac)
 │   └── updater.py                 (updater Linux: cp -R + systemctl --user restart)
 ├── tests/

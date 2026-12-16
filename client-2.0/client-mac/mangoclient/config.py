@@ -18,14 +18,12 @@ Bảo mật 2.2.1:
   chạy lần đầu (xem mangoclient.agent). Nếu Keychain không dùng được
   (chạy qua SSH / Keychain khóa / không có GUI), client tự rơi về lưu
   plaintext kèm cảnh báo rõ ràng — vẫn chạy được, chỉ kém an toàn hơn.
-- Scope mặc định THU HẸP (62 tool): nhóm `read` (chỉ đọc) + một số
-  tool `control` thật sự cần để điều khiển máy từ xa. Các tool nguy
-  hiểm (powershell, run_command, registry_set, user_add, ghi/xóa file,
-  quản trị) KHÔNG có trong mặc định — chủ máy bật tay khi cần (sửa
-  server-client.json hoặc đặt scope trên dashboard). Máy cũ đã cài
-  giữ nguyên scope cũ trong file của nó; muốn thu hẹp thì đặt scope
-  trên dashboard hoặc xóa `server_allowed_tools` khỏi file rồi chạy
-  lại client.
+- Scope mặc định FULL macOS (86 tool từ 2.2.3): toàn bộ tool macOS
+  thật sự chạy được, gồm run_command và ghi/xóa file (xem
+  DEFAULT_ALLOWED_TOOLS). Máy pending không gọi được tool nào cho
+  tới khi admin duyệt trên dashboard; từ Server 1.3.3 lúc duyệt
+  Server gán desired_scope theo profile (Full mặc định /
+  Restricted 62 tool) ghi đè scope trong file này.
 - `use_tls=false` chỉ cho phép với host localhost/IP LAN. Host public
   mà tắt TLS thì client từ chối nối (secret sẽ đi plaintext).
 """

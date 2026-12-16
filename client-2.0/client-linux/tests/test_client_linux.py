@@ -73,7 +73,7 @@ class TestLinuxConfig(unittest.TestCase):
     def test_defaults(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = _make_config(d)
-            self.assertEqual(len(cfg.data["server_allowed_tools"]), 40)
+            self.assertEqual(len(cfg.data["server_allowed_tools"]), 59)
             self.assertEqual(cfg.data["heartbeat_seconds"], 30)
             self.assertEqual(cfg.data["call_timeout_seconds"], 60)
             self.assertEqual(cfg.data.get("selfheal"), {})

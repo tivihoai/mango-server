@@ -12,14 +12,15 @@ Bảo mật 2.2.1:
   hóa bằng DPAPI (chỉ tài khoản/máy đó giải được), lưu dạng
   "dpapi:<base64>". File plaintext cũ vẫn đọc được và tự migrate sang
   bản mã hóa khi client chạy lần đầu (xem mangoclient.agent).
-- Scope mặc định THU HẸP (62 tool): nhóm `read` (chỉ đọc) + một số
-  tool `control` thật sự cần để điều khiển máy từ xa. Các tool nguy
-  hiểm (powershell, run_command, registry_set, user_add, ghi/xóa file,
-  quản trị) KHÔNG có trong mặc định — chủ máy bật tay khi cần (sửa
-  server-client.json hoặc đặt scope trên dashboard). Máy cũ đã cài
-  giữ nguyên scope cũ trong file của nó; muốn thu hẹp thì đặt scope
-  trên dashboard hoặc xóa `server_allowed_tools` khỏi file rồi chạy
-  lại client.
+- Scope mặc định FULL (100 tool, Server 1.3.3): toàn bộ tool Server
+  biết (read/control/files/admin), gồm cả powershell, run_command,
+  ghi/xóa file và quản trị. Máy mới enroll vẫn ở trạng thái pending
+  và KHÔNG gọi được tool nào cho tới khi quản trị viên duyệt trên
+  dashboard; lúc duyệt Server gán desired_scope theo profile (mặc
+  định Full, chọn Restricted thì thu hẹp còn 62 tool cũ) và scope
+  đó ghi đè scope trong file này. Máy cũ đã cài giữ nguyên scope cũ
+  trong file của nó cho tới khi được duyệt lại / đặt scope trên
+  dashboard.
 - `use_tls=false` chỉ cho phép với host localhost/IP LAN. Host public
   mà tắt TLS thì client từ chối nối (secret sẽ đi plaintext).
 """
@@ -43,42 +44,15 @@ except Exception:  # mangoengine chua co dpapi (ban cu) — chay kieu cu
         return value, False
 
 
-# Scope mặc định 2.2.1: 62 tool (34 read + 28 control).
+# Scope mặc định FULL (Server 1.3.3): 100 tool = toàn bộ tool
+# Server biết (mangoserver.toolgroups.ALL_TOOLS), khớp số tool
+# máy Windows báo cáo. Trước 1.3.3 mặc định thu hẹp 62 tool;
+# danh sách 62 đó nay là profile "restricted" phía Server
+# (toolgroups.RESTRICTED_SCOPE) — admin chọn lúc duyệt máy.
 #
-# Nhóm `read` (34 tool, giữ HẾT — chỉ đọc, không đổi trạng thái máy;
-#   tunnel_info đã gỡ cùng Shell Tunnel):
-#   xem trạng thái máy, thông số, tiến trình, cửa sổ, màn hình, file
-#   (chỉ đọc), clipboard (chỉ đọc), cây UI (chỉ đọc), danh sách user.
-#
-# Nhóm `control` (28 tool, chỉ giữ những cái thật sự cần để ĐIỀU KHIỂN
-# máy từ xa — chuột/bàn phím/mở app/quản lý cửa sổ):
-#   - Chuột/bàn phím cơ bản: mouse_click, mouse_move, mouse_scroll,
-#     keyboard_type, keyboard_hotkey, send_keys, scroll_at.
-#   - Bản desktop-automation tương ứng (dashboard/agent dùng):
-#     desktop_click, desktop_double_click, desktop_right_click,
-#     desktop_type, desktop_press, desktop_scroll.
-#   - Mở app/file: open_path, desktop_launch, launch_application,
-#     activate_or_launch.
-#   - Quản lý cửa sổ: focus_window, desktop_focus_window, close_window,
-#     set_window_state, wait_for_window, desktop_wait.
-#   - Dán chữ: clipboard_set_text, desktop_clipboard_set.
-#   - Nhìn/hiện thông báo: snapshot, notify_on_screen, set_busy_overlay.
-#
-# KHÔNG có trong mặc định (bật tay khi cần, và chỉ khi thật sự cần):
-#   - powershell, run_command (chạy lệnh tùy ý = RCE).
-#   - kill_process, terminate_process (diệt tiến trình).
-#   - write_text_file, copy_file, move_file, delete_file (ghi/xóa file).
-#   - registry_get, registry_set, control_login, control_logout,
-#     user_add, user_remove, user_set_default, switch_user,
-#     auto_logon_enable, auto_logon_disable, config_set_user_password
-#     (quản trị máy / tài khoản / mật khẩu).
-#   - UI automation sâu: ui_click, ui_set_text, set_control_text,
-#     click_control, click_label, multi_click, mouse_drag, mouse_path,
-#     desktop_set_value, desktop_clear, desktop_select, desktop_toggle,
-#     input_sequence, wait_for_pixel, set_display_resolution.
-#   - run_workflow, save_workflow, run_saved_workflow, delete_workflow
-#     (chạy/lưu workflow tự động).
-#   - tunnel_info (Shell Tunnel đã gỡ khỏi Client 2.x).
+# config_set_user_password KHÔNG có trong danh sách (không thuộc
+# 100 tool Server biết; đổi mật khẩu user không mở qua scope).
+# tunnel_info chỉ còn trả thông báo Shell Tunnel đã gỡ.
 DEFAULT_ALLOWED_TOOLS = [
     # read (35)
     "auto_logon_status", "clipboard_get_text", "control_status",
@@ -88,18 +62,31 @@ DEFAULT_ALLOWED_TOOLS = [
     "find_color_on_screen", "find_controls", "find_text_on_screen",
     "get_control_text", "get_pixel_color", "list_directory",
     "list_processes", "list_windows", "list_workflows", "lock_status",
-    "mango_status", "read_text_file", "read_window_text", "screenshot",
-    "screen_preview", "search_files", "stat_file", "system_info",
-    "ui_find", "ui_get_text", "ui_tree", "user_list",
-    # control co ban (28)
-    "activate_or_launch", "clipboard_set_text", "close_window",
-    "desktop_click", "desktop_clipboard_set", "desktop_double_click",
-    "desktop_focus_window", "desktop_launch", "desktop_press",
-    "desktop_right_click", "desktop_scroll", "desktop_type",
-    "desktop_wait", "focus_window", "keyboard_hotkey", "keyboard_type",
-    "launch_application", "mouse_click", "mouse_move", "mouse_scroll",
-    "notify_on_screen", "open_path", "scroll_at", "send_keys",
-    "set_busy_overlay", "set_window_state", "snapshot", "wait_for_window",
+    "mango_status", "read_text_file", "read_window_text", "screen_preview",
+    "screenshot", "search_files", "stat_file", "system_info",
+    "tunnel_info", "ui_find", "ui_get_text", "ui_tree", "user_list",
+    # control (51)
+    "activate_or_launch", "click_control", "click_label",
+    "clipboard_set_text", "close_window", "delete_workflow",
+    "desktop_clear", "desktop_click", "desktop_clipboard_set",
+    "desktop_double_click", "desktop_focus_window", "desktop_launch",
+    "desktop_press", "desktop_right_click", "desktop_scroll",
+    "desktop_select", "desktop_set_value", "desktop_toggle",
+    "desktop_type", "desktop_wait", "focus_window", "input_sequence",
+    "keyboard_hotkey", "keyboard_type", "kill_process",
+    "launch_application", "mouse_click", "mouse_drag", "mouse_move",
+    "mouse_path", "mouse_scroll", "multi_click", "notify_on_screen",
+    "open_path", "powershell", "run_command", "run_saved_workflow",
+    "run_workflow", "save_workflow", "scroll_at", "send_keys",
+    "set_busy_overlay", "set_control_text", "set_display_resolution",
+    "set_window_state", "snapshot", "terminate_process", "ui_click",
+    "ui_set_text", "wait_for_pixel", "wait_for_window",
+    # files (4)
+    "copy_file", "delete_file", "move_file", "write_text_file",
+    # admin (10)
+    "auto_logon_disable", "auto_logon_enable", "control_login",
+    "control_logout", "registry_get", "registry_set", "switch_user",
+    "user_add", "user_remove", "user_set_default",
 ]
 
 # Secret máy xoay định kỳ (2.2.1): client tự xin secret mới khi secret
