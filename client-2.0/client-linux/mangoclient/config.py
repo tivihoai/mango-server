@@ -1,4 +1,4 @@
-"""Cấu hình client Linux 2.2.2 (file server-client.json).
+"""Cấu hình client Linux 2.2.3 (file server-client.json).
 
 File này nằm ở ~/.config/MangoClient/server-client.json
 (chuẩn XDG trên Linux), do install.sh tạo ra. Cùng cấu trúc với bản
@@ -90,7 +90,7 @@ except Exception:  # mangoengine chua co secretstore — chay kieu cu
 #   - run_workflow, save_workflow, run_saved_workflow, delete_workflow
 #     (chạy/lưu workflow tự động).
 #   - tunnel_info (Shell Tunnel đã gỡ khỏi Client 2.x).
-# Scope mac dinh Linux 2.2.2: 40 tool (23 read + 17 control) — CHI
+# Scope mac dinh Linux 2.2.3: 40 tool (23 read + 17 control) — CHI
 # NHUNG TOOL LINUX THAT SU CHAY DUOC. So voi scope Windows (62 tool),
 # da LOAI:
 # - 17 tool desktop_* (can agent-desktop.exe, chi co tren Windows).

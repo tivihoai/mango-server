@@ -8,5 +8,11 @@ dashboard web (/dashboard + /api/*).
 Mới ở 1.2.0: dashboard theo mẫu AgentPCManagement (thẻ tổng quan, bảng
 máy đầy đủ CPU/RAM/GPU/ổ đĩa, tab Dashboard/Báo cáo/Logs máy/Nhật ký),
 monitor nền ping mỗi 10s + stats (system_info) mỗi 5 phút.
+
+Mới ở 1.3.0: OAuth 2.0 cho Gemini/MCP client chuẩn (xem oauth.py).
+
+Mới ở 1.3.2: máy mới enroll KHÔNG cần mã đăng ký — cài client xong máy
+tự xuất hiện ở trạng thái pending, quản trị viên duyệt trên dashboard
+thì mới điều khiển được (mã đăng ký cũ vẫn dùng được nếu client gửi).
 """
-VERSION = "1.2.2"
+VERSION = "1.3.2"

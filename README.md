@@ -12,7 +12,7 @@ the machine can be controlled from the dashboard or from any MCP-compatible
 AI (Claude Desktop, Gemini CLI, ChatGPT, …) through the server's MCP
 endpoint.
 
-- **Server:** Mango Server `1.2.2` — pure Python (Starlette / uvicorn /
+- **Server:** Mango Server `1.3.0` — pure Python (Starlette / uvicorn /
   websockets / MCP).
 - **Client:** Mango Client `2.2.1` — Windows, runs as SYSTEM at startup,
   101 tools in the engine (62 enabled by default), self-updates from
@@ -69,23 +69,43 @@ when the server comes back, the machine reconnects by itself.
   offline / SSH / RDP / last scan), a machine table with real CPU, RAM,
   GPU and disk figures, search and filters, auto-refresh every 10 s, and
   a "Scan now" button. Tabs: Dashboard, Reports, Machine logs,
-  Operation log, plus Enrollment code, Agent token and Config.
+  Operation log, plus Agent token, OAuth (Gemini) and Config.
 - **Background monitor** — pings every machine every 10 s and pulls full
   system stats (`system_info`) every 5 min. Machine names follow the real
   Windows computer name automatically.
 - **Machine approval** — new machines start as *pending*. Nothing is
   controllable until an administrator approves it on the dashboard.
-- **Enrollment codes** — one-time codes (about 24 h) that let a new
-  machine register itself. No shared password is ever sent to a machine.
-  Enrollment codes are the ONLY way to register a machine (since 1.2.2
-  the old no-code URL enrollment is gone). At most 20 machines can wait
-  for approval at once, and the dashboard warns when two machines share
-  a name.
+- **Free setup, server-side approval (since 1.3.2)** — install the
+  client and it registers itself with no code. The machine appears as
+  *pending* (name, IP, registration time, duplicate-name warning) and
+  nothing is controllable until an administrator approves it on the
+  dashboard — approval is the gate. At most 20 machines can wait for
+  approval at once, enrollment is rate-limited per IP, and every
+  enrollment is audited. Anyone who knows the server URL can create a
+  pending entry, so check name/IP before approving. Old clients that
+  still send a one-time enrollment code keep working.
 - **Agent tokens** — create one token per AI / integration. Each token
   has its own machine list (`["*"]` or specific machines) and its own
   tool groups (`read`, `control`, `files`, `admin`). A token is shown
   **once** at creation; the server stores only its hash. Revoke a token
   any time to cut that AI off without touching the others.
+- **OAuth 2.0 for MCP clients (since 1.3.0)** — Gemini refuses a static
+  bearer token and requires OAuth, so the server is now also an OAuth
+  2.0 authorization server (authorization code + PKCE S256, RFC 7591
+  dynamic client registration, RFC 8414 + RFC 9728 metadata). Create an
+  OAuth client on the dashboard (tab **OAuth (Gemini)**): the client ID
+  + secret (shown once, stored as scrypt hash) go into Gemini's "add
+  MCP server" form, together with MCP Server URL
+  `https://mango.example.com/mcp`, Authorization URL
+  `.../oauth/authorize` and Token URL `.../oauth/token`. Each OAuth
+  client is bound to machines + tool groups exactly like an agent
+  token; access tokens live 1 hour, refresh tokens rotate on use, and
+  the MCP endpoint accepts both bearer agent tokens and OAuth access
+  tokens (401 replies carry a `WWW-Authenticate` header pointing at the
+  protected-resource metadata, so standard MCP clients discover the
+  authorization server themselves). Gemini can also register itself as
+  a dynamic public client — then the admin picks machines + tool groups
+  on the consent page.
 - **Remote upgrade & restart** — upload a client package (`.zip`) on the
   dashboard, set it as the target version for a machine, and the client
   downloads it, verifies the SHA-256 **and the Ed25519 signature**
@@ -132,7 +152,7 @@ when the server comes back, the machine reconnects by itself.
 You need one machine for the server (Windows, always on) and one or more
 Windows machines as clients. Full steps: [`INSTALL.md`](INSTALL.md).
 
-1. **Install Mango Server** — run `MangoServer-Setup-1.2.2.exe` on the
+1. **Install Mango Server** — run `MangoServer-Setup-1.3.0.exe` on the
    server machine (double-click, approve the admin prompt). Enter the
    port (default `8443`), the data directory, and an admin password.
    **Save the admin password and the agent token shown at the end** —
@@ -179,7 +199,7 @@ mango-server/
 ├── LICENSE                    MIT (proposed — see below)
 ├── .gitignore
 ├── requirements-server.txt    Python dependencies of the server
-├── server/                    Mango Server 1.2.2 (pure Python)
+├── server/                    Mango Server 1.3.0 (pure Python)
 │   ├── mangoserver/           app, auth, dashboard, hub, MCP endpoint,
 │   │   ├── static/            logo, favicon, icons
 │   │   └── ...                monitor, packages, registry, security
@@ -232,7 +252,7 @@ plus `agent-desktop.exe` and `MangoOverlay.exe`) — a separate component
 that is not in this repo; see `BUILD.md` for where it comes from.
 
 Prebuilt installers are **not** committed to this repo. They are
-published as **GitHub Release assets** (`MangoServer-Setup-1.2.2.exe`,
+published as **GitHub Release assets** (`MangoServer-Setup-1.3.0.exe`,
 `MangoClient-Setup-2.2.1.exe`,
 `MangoClient-Setup-2.2.1-CustomHost.exe`).
 

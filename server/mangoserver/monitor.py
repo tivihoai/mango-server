@@ -23,7 +23,12 @@ PING_INTERVAL_SECONDS = 10
 STATS_INTERVAL_SECONDS = 300
 PING_TIMEOUT_SECONDS = 5
 PORT_TIMEOUT_SECONDS = 1.0
-STATS_CALL_TIMEOUT_SECONDS = 15
+# 60s (bằng hub CALL_TIMEOUT_SECONDS): system_info trên một số máy
+# tính chậm (vd PC1 ~19s: liệt kê GPU/ổ đĩa trên VM) — timeout 15s cũ
+# làm mọi lượt stats của máy đó lỗi, stats không lưu được và sync_name
+# (đổi tên theo hostname thực) không bao giờ chạy (29/11/2026, port từ
+# live 1.2.3).
+STATS_CALL_TIMEOUT_SECONDS = 60
 MAX_HISTORY = 50
 
 _PING_TIME_RE = re.compile(r"time[=<]\s*([\d.]+)\s*ms", re.IGNORECASE)

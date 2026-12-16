@@ -264,14 +264,15 @@ class TestVersion21(unittest.TestCase):
         self.assertEqual(pkg.VERSION, "2.2.1")
 
     def test_dispatch_still_covers_100_server_tools(self):
-        """Van du tool Server (99 — tunnel_info da go) + config_set_user_password."""
+        """Van du tool Server (100 — tunnel_info quay lai nhom read khi
+        port tu live 1.2.3) + config_set_user_password."""
         from mangoserver.toolgroups import TOOL_GROUPS
         table = build_dispatch_table()
         all_tools = []
         for tools in TOOL_GROUPS.values():
             all_tools.extend(tools)
-        self.assertEqual(len(all_tools), 99)
-        self.assertNotIn("tunnel_info", all_tools)
+        self.assertEqual(len(all_tools), 100)
+        self.assertIn("tunnel_info", all_tools)
         missing = [t for t in all_tools if t not in table]
         self.assertEqual(missing, [], f"Thieu tool: {missing}")
         self.assertIn("config_set_user_password", table)

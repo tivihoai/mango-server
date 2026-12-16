@@ -1,4 +1,4 @@
-"""Cấu hình client 2.2.1 (file server-client.json).
+"""Cấu hình client 2.2.2 (file server-client.json).
 
 File này nằm cạnh MangoMCP (vd C:\\MangoMCP\\server-client.json), RIÊNG
 với config.json của MangoMCP 0.14.x để không đụng cấu hình cũ.

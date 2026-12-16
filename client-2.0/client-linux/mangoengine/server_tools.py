@@ -15,7 +15,7 @@ import platform
 from . import core
 from .errors import MangoError, platform_unsupported
 
-VERSION = "2.2.2"
+VERSION = "2.2.3"
 
 
 # ---------- control_* : Linux luon chay trong session nguoi dung ----------

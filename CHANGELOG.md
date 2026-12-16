@@ -3,6 +3,175 @@
 All notable changes to Mango Server and Mango Client are documented here.
 Versions follow the pair `Server x.y.z + Client a.b.c`.
 
+## Server 1.3.2 + Client Win 2.2.2 / Mac 2.2.4 / Linux 2.2.3 — 2026-12-16 — Bỏ mã đăng ký, duyệt máy trên Server
+
+- **Setup tự do, không cần mã đăng ký:** cài client là máy tự enroll,
+  hiện **pending** trên dashboard (tên, IP, giờ đăng ký, cảnh báo
+  trùng tên). Chưa được Quản trị viên duyệt thì không điều khiển được
+  (`MACHINE_NOT_APPROVED`). Quyền quyết định máy nào vào hệ thống nằm
+  ở Server như sếp Jun yêu cầu 16/12.
+- Bảo vệ còn lại: tối đa 20 máy pending, rate-limit enroll theo IP,
+  audit `enroll.ok`/`enroll.failed` kèm IP + tên máy + codeless,
+  secret máy vẫn sinh ngẫu nhiên, lưu hash trên Server, DPAPI/Keychain/
+  Secret Service trên client. Lưu ý: ai biết URL Server cũng tạo được
+  máy pending giả — kiểm tra tên/IP trước khi duyệt.
+- Dashboard bỏ tab "Mã đăng ký"; nút "Máy chờ duyệt (N)" lọc pending.
+  Backend mã đăng ký giữ tương thích ngược: client cũ gửi mã hợp lệ
+  vẫn enroll được, mã sai vẫn bị từ chối 401.
+- Installer Windows bỏ ô mã đăng ký; Mac/Linux `install.sh` bỏ yêu
+  cầu mã. Cài lại trên máy đã có danh tính thì giữ nguyên; config
+  thiếu/hỏng danh tính thì enroll mới thành pending.
+
+## Server 1.3.1 — 2026-12-16 — Sửa quyền token trên dashboard
+
+- **Sửa quyền token Agent + OAuth client (mới):** mỗi dòng trong tab
+  Token Agent và tab OAuth (Gemini) có nút "Sửa quyền" — đổi tên, máy
+  được chạm (`*` hoặc machine_id) và nhóm tool
+  (read/control/files/admin, checkbox), OAuth client sửa thêm redirect
+  URI. Secret/token giữ nguyên, không phải tạo lại. API mới:
+  `POST /api/agent-tokens/{id}/update` và
+  `POST /api/oauth-clients/{id}/update` (đăng nhập + CSRF như mọi API
+  dashboard, audit `dashboard.agent_token_update` /
+  `dashboard.oauth_client_update` ghi quyền cũ/mới, không ghi secret).
+- **Hiệu lực ngay:** token Agent đọc quyền trực tiếp nên áp dụng tức
+  thì. OAuth client sửa quyền đồng thời cập nhật snapshot quyền trong
+  code/access/refresh token đang sống, nên Gemini nhận quyền mới ngay
+  không cần đăng ký lại; refresh token cũng trả đúng `scope` đã cấp
+  thay vì chuỗi rỗng khi client không yêu cầu scope.
+- Kiểm tra đầu vào: nhóm tool lạ/rỗng, danh sách máy rỗng, tên rỗng,
+  redirect URI không hợp lệ đều bị từ chối 400 và quyền cũ giữ nguyên.
+
+## Server 1.3.0 — 2026-12-03 — OAuth 2.0 cho Gemini / MCP client chuẩn
+
+Gemini từ chối bearer token tĩnh khi add MCP server và bắt buộc OAuth 2.0
+(client ID + client secret). Server 1.3.0 thêm authorization server OAuth
+2.1 theo chuẩn MCP, **giữ nguyên** bearer agent token cũ — hai cách xác
+thực cùng chạy song song trên `/mcp`.
+
+### Server 1.3.0
+- **OAuth 2.0 authorization server (mới):** authorization code + PKCE
+  S256 bắt buộc, trang đăng nhập + xác nhận quyền bằng tài khoản
+  dashboard admin hiện có; metadata discovery RFC 8414
+  (`/.well-known/oauth-authorization-server`) và RFC 9728
+  (`/.well-known/oauth-protected-resource` + `/mcp`); đăng ký client
+  động RFC 7591 (`POST /oauth/register`, public client, không secret);
+  `/oauth/token` (grant `authorization_code` + `refresh_token`),
+  `/oauth/revoke` (RFC 7009). MCP endpoint trả 401 kèm header
+  `WWW-Authenticate` trỏ tới metadata để MCP client chuẩn tự discovery.
+- **OAuth client trên dashboard (tab "OAuth (Gemini)"):** tạo client với
+  client ID + secret (secret chỉ hiện 1 lần, lưu hash **scrypt** như mật
+  khẩu admin), gắn máy + nhóm tool giống hệt agent token (tái dùng logic
+  scope), bật/tắt/xóa/xoay secret. Redirect URI của Gemini
+  (`vertexaisearch.cloud.google.com/oauth-redirect` và
+  `oauth-redirect.googleusercontent.com/r/...`) được chấp nhận sẵn;
+  redirect khác phải đăng ký đúng từng ký tự (chống open-redirect).
+- **Token:** access token 1 giờ (ngẫu nhiên 32 byte), refresh token 30
+  ngày, **xoay khi dùng** (refresh cũ dùng lại bị từ chối); thu hồi/xóa
+  client → mọi token của nó chết ngay. Scope `read`/`control`/`files`/
+  `admin` (nhận cả tiền tố `mcp:`) map đúng nhóm tool agent token.
+- **Bảo mật:** code 1 lần, 10 phút, PKCE `plain` bị từ chối; token
+  request bắt buộc `resource` đúng URL MCP (RFC 8707, sai → lỗi
+  `invalid_target`); rate limit `/oauth/token` 10 lần sai / 5 phút / IP,
+  đăng ký động 10 lần / giờ / IP, tối đa 100 client động; audit log
+  không ghi secret/token nguyên văn; URL công khai của server đổi được
+  trên dashboard (mặc định `https://mango.example.com`).
+- **Tương thích:** bearer agent token cũ chạy y như trước (không đổi);
+  test mới `tests/test_oauth.py` — 19 test pass (metadata, DCR, flow
+  authorize code + PKCE, scope, refresh xoay, hết hạn, thu hồi, client
+  bị xóa, agent token cũ). Toàn bộ test suite: 226/232 pass, 6 lỗi còn
+  lại ở `test_mcp_compat` do SDK `mcp` 2.3.0 trả 2 giá trị trong khi
+  test viết cho SDK cũ unpack 3 — lỗi có sẵn của test, không liên quan
+  tới thay đổi này.
+- **Chưa kiểm chứng:** flow đăng nhập thật trên Gemini (chỉ test bằng
+  mock OAuth client local); live server đang là 1.2.3 trên máy chưa rõ
+  vị trí nên **chưa deploy** — cần xác định máy chạy live server trước.
+
+### Server 1.3.0 — merge live 1.2.3 + sửa persistence (2026-12-05)
+
+Máy live đã tìm thấy (máy `MCPServer`, qua kết nối MCP trực tiếp
+`https://mango.example.com/mcp`) và code live 1.2.3 đã sync về
+`mangoserver-123-live/`. Phát hiện quan trọng: **live 1.2.3 không có
+đợt hardening 01-12** (mật khẩu SHA-256 tối thiểu 4 ký tự, không CSRF,
+không ký gói Ed25519, `init_server.py` ghi cứng mật khẩu "[redacted weak legacy password]") nên
+tuyệt đối không lấy file live ghi đè repo — lấy repo làm nền, port
+tính năng live sang, giữ nguyên hardening + OAuth.
+
+- **Port từ live 1.2.3:** 2 file mới `server_ops.py` (validate registry
+  khôi phục, đọc đuôi log, lên lịch khởi động lại Server) và
+  `installers.py` (kho file cài đặt tay); `reg_no` (số thứ tự đăng ký
+  vĩnh viễn) + `ensure_reg_nos()` + `restore()` trong `registry.py`;
+  `ws.auto_pending` (máy trình đúng mã máy + secret không rỗng mà
+  Server không có bản ghi thì tự tạo PENDING thay vì từ chối — phao
+  cứu sinh khi registry mất, có thêm giới hạn số máy chờ duyệt tối đa
+  của repo 1.2.2); các route `/api/backup/registry`,
+  `/api/server/registry/restore`, `/api/server/restart`,
+  `/api/server/logs`, `/api/downloads`, `/api/installers*`; tab
+  dashboard "Quản lý Server" + "Tải về" (POST/DELETE qua CSRF như
+  các API POST khác); monitor stats timeout 15s → 60s; `tunnel_info`
+  vào nhóm tool read.
+- **Không port (hồi quy của live):** `run_server.py` bỏ `proxy_headers`,
+  `init_server.py` ghi cứng mật khẩu "[redacted weak legacy password]" — giữ bản repo.
+- **machine_upgrade MỞ LẠI trên MCP (quyết định của Sếp 05-12-2026):**
+  repo 1.2.2 đã bỏ vì lý do bảo mật, nhưng Sếp đã dùng nó nâng cấp cả
+  đội máy ngày 02–03/12. Giữ giới hạn 60 lần/phút/token và chữ ký
+  Ed25519 đi theo gói nâng cấp như luồng dashboard; chỉ token có quyền
+  admin mới gọi được.
+- **Sửa persistence P0 (vụ mất registry 04-12):** `JsonStore._load()`
+  fail-closed — file đã có mà hỏng/rỗng/không phải JSON thì Server từ
+  chối khởi động (nêu rõ file + cách khôi phục từ `data/backup/`)
+  thay vì im lặng trả registry rỗng; `--data-dir` được resolve về
+  tuyệt đối ngay lúc khởi động; log rõ `data_dir` + số máy đã load
+  lúc khởi động (ra console/`server.log` và tab "Quản lý Server");
+  auto-backup `registry.json`/`auth.json`/`packages.json` (và các
+  JsonStore khác) sang `data/backup/` tối đa 1 bản/giờ/file, giữ bản
+  mới nhất của mỗi giờ trong 24 giờ + bản mới nhất của mỗi ngày trong
+  7 ngày; handler restore đã có sẵn validate (từ chối file rỗng) +
+  sao lưu registry hiện tại trước khi thay.
+- **Lưu ý:** live `server.log` có `POST /api/machine/rotate-secret
+  404` vì live thiếu endpoint này mà repo 1.2.2 đã có — sau merge code
+  đã có endpoint, hết 404 sau khi deploy.
+- **Chưa deploy:** bản merge xong, đã sync lên PC1 (GithubMango),
+  chưa build installer, chưa deploy lên máy live (cần quyết định riêng).
+- **Installer source 1.3.0 (2026-12-14):** cập nhật source trong
+  `server-setup/` từ 1.2.2 lên 1.3.0 (install/uninstall script, GUI
+  `MangoServerSetup.cs`, `app.manifest`, README; sửa kiểm tra VERSION
+  trong `build_server_setup.ps1` và mở rộng danh sách `py_compile` cho
+  các module 1.3.0). Chỉ cập nhật source, chưa build file
+  `MangoServer-Setup-1.3.0.exe`.
+- **Sửa MANIFEST + install.sh Mac (2026-12-14):** tính lại SHA-256
+  trong `MANIFEST.json` (16 file, hash trên nội dung chuẩn hoá LF) và
+  đổi `client-2.0/client-mac/install.sh` + `uninstall.sh` từ CRLF về
+  LF (CRLF làm `sh` trên macOS/Linux báo lỗi cú pháp). Gói Mac 2.2.3
+  trên dashboard vẫn chứa bản CRLF cũ — cần đóng gói lại riêng.
+- **Sửa OAuth state dài của Gemini (2026-12-15):** Gemini gửi `state`
+  dài hơn 1024 ký tự nên authorize bị từ chối `state qua dai`, và
+  redirect lỗi không kèm `state` khiến Gemini dừng với lỗi 'The
+  parameter "state" must be set in the query string'. Nâng giới hạn
+  `state` lên 16384 ký tự (`MAX_STATE_LENGTH`), mọi redirect lỗi và
+  redirect thành công đều trả lại `state` kèm URL-encode đúng chuẩn
+  (`error`/`error_description`/`code` cũng được encode). Thêm 3 test
+  trong `tests/test_oauth.py` (state 4096 ký tự được chấp nhận và echo
+  nguyên vẹn, redirect lỗi kèm state, state quá giới hạn vẫn echo
+  state khi báo lỗi) — 22/22 test OAuth pass.
+- **Sửa nút Cho phép OAuth không có tác dụng (2026-12-16):** CSP
+  `form-action 'self'` chặn trình duyệt redirect về
+  `oauth-redirect.googleusercontent.com` sau khi submit form consent,
+  dù server đã cấp code (bấm Cho phép trang đứng im). Trang
+  `/oauth/authorize` giờ tự đặt CSP cho phép origin của `redirect_uri`
+  đã kiểm tra, middleware không ghi đè CSP riêng đó; checkbox máy/nhóm
+  tool của client động được đưa vào trong form. Thêm 1 test — 23/23
+  test OAuth pass.
+
+- **Trang trung gian sau consent OAuth (2026-12-16, vòng 2):** dù CSP
+  `form-action` đã cho phép origin Google và đăng ký Gemini mới tinh,
+  trình duyệt vẫn không tự chuyển về Gemini sau khi bấm Cho phép
+  (server cấp code ok 20:05, không có request đổi token). Consent
+  thành công và lỗi/trừ chối sau form POST giờ trả trang trung gian
+  200 tự chuyển bằng meta refresh + JS, kèm link bấm tay tới
+  `redirect_uri?code&state`, `Cache-Control: no-store`,
+  `Referrer-Policy: no-referrer` — điều hướng này không qua
+  `form-action` nữa. Thêm 1 test — 24/24 test OAuth pass.
+
 ## Client 2.2.1 / Server 1.2.2 — 2026-12-01 — Security hardening (P0/P1/P2)
 
 Bản vá bảo mật toàn diện sau đợt review ngày 2026-12-01. Server 1.2.2,

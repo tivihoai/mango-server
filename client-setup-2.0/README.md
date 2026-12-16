@@ -1,8 +1,15 @@
-# Mango Client 2.2.1 — Setup.exe
+# Mango Client 2.2.2 — Setup.exe
 
 File cài đặt duy nhất cho máy Windows mới: copy 1 file
-`MangoClient-Setup-2.2.1.exe` sang máy đó, nhập tài khoản + mật khẩu
-(dùng để điều khiển giao diện khi cần), bấm **Cài đặt**. Client chạy
+`MangoClient-Setup-2.2.2.exe` sang máy đó, nhập tài khoản + mật khẩu
+(dùng để điều khiển giao diện khi cần), bấm **Cài đặt**. **Không cần
+mã đăng ký** (2.2.2 — form cài không còn ô nhập mã): máy chưa có danh
+tính tự enroll và hiện pending chờ duyệt; cài đè lên máy đã duyệt
+(config còn `machine_id` + `machine_secret`) thì giữ nguyên danh tính,
+nối tiếp không enroll lại. Config có nhưng danh tính thiếu/hỏng thì
+installer xóa `enrollment_token` cũ + danh tính dở dang, client enroll
+mới (pending). Tham số `-EnrollToken` của `install_client.ps1` vẫn
+được nhận để tương thích lệnh cài cũ nhưng bị bỏ qua. Client chạy
 bằng SYSTEM lúc Windows khởi động nên điều khiển được bằng lệnh
 cmd/powershell ngay cả khi chưa ai đăng nhập. Máy sẽ hiện pending trên
 dashboard cho Quản trị viên duyệt.
@@ -34,15 +41,15 @@ Kết quả:
 
 | Lệnh | Exe ra |
 |---|---|
-| (không tham số) | `MangoClient-Setup-2.2.1.exe` |
-| `-CustomHost` | `MangoClient-Setup-2.2.1-CustomHost.exe` |
+| (không tham số) | `MangoClient-Setup-2.2.2.exe` |
+| `-CustomHost` | `MangoClient-Setup-2.2.2-CustomHost.exe` |
 
-Cả hai bản dùng **cùng code client 2.2.1** (cùng `MangoClient-2.2.1.zip`
+Cả hai bản dùng **cùng code client 2.2.2** (cùng `MangoClient-2.2.2.zip`
 nhúng trong exe); chỉ khác C# được biên dịch với `/define:CUSTOM_HOST`
 để hiện thêm 2 ô nhập. Kèm theo mỗi exe là SHA-256 in ra lúc build —
 ghi lại để đối chiếu.
 
-## Encoding guard + version guard + CustomHost guard (2.2.1, sau điều tra 2.1.5–2.1.7)
+## Encoding guard + version guard + CustomHost guard (từ 2.1.8, sau điều tra 2.1.5–2.1.7)
 
 `build_client_setup.ps1` **dừng build ngay (throw)** nếu:
 
@@ -51,9 +58,9 @@ ghi lại để đối chiếu.
   hoặc `Parser::ParseFile()` báo lỗi. (Hồi quy 2.1.5: file nguồn trên
   PC1 bị ghi lại thành `\r\r\n`, CR=940/LF=470 — xem
   `INVESTIGATION-215-217.md`.)
-- Version yêu cầu (`-Version`, mặc định `2.2.1`) không khớp ở mọi chỗ:
+- Version yêu cầu (`-Version`, mặc định `2.2.2`) không khớp ở mọi chỗ:
   `VERSION` trong `mangoclient/__init__.py` và
-  `mangoengine/server_tools.py`, chuỗi `Mango Client 2.2.1` trong
+  `mangoengine/server_tools.py`, chuỗi `Mango Client 2.2.2` trong
   `MangoClientSetup.cs` và `install_client.ps1`, `$clientVersion`
   fallback trong `install_client.ps1`. (Lỗi 2.1.5: exe build-dir nhúng
   nhầm script 2.1.6.)
@@ -61,11 +68,8 @@ ghi lại để đối chiếu.
   resource `MangoClient.zip` trong exe khác file zip vừa đóng gói.
 - Bản CustomHost: exe không được chứa host/tên riêng cá nhân (guard quét chuỗi ASCII + UTF-16LE trong exe; có là build dừng ngay).
 
-Kiểm chứng local (Linux, không cần PC1): cả hai file `.ps1` đều BOM +
-CRLF sạch (`install_client.ps1` 29.801 byte, CR=LF=533;
-`uninstall_client.ps1` 6.050 byte, CR=LF=136; không `\r\r\n`, không
-dòng LF đơn). Guard chạy bằng PowerShell nên **chỉ kiểm chứng được
-thật khi build trên PC1**.
+Guard chạy bằng PowerShell nên **chỉ kiểm chứng được thật khi build
+trên PC1** (file `.ps1` phải là UTF-8 BOM + CRLF sạch lúc build).
 
 ## Bản CustomHost — cài vào Server khác mặc định
 
@@ -80,17 +84,22 @@ Dùng khi máy con cần enroll vào một Mango Server khác (vd Server test, S
 - Chạy trực tiếp script cũng được:
   `.\install_client.ps1 -ServerHost "192.168.1.10" -ServerPort 8443 ...`
 
-### Bằng chứng luồng enroll dùng đúng host đã nhập
+### Luồng enroll không cần mã (2.2.2) dùng đúng host đã nhập
 
-- `client-2.0/client/mangoclient/config.py:109-113` —
-  `server_enroll_request_url` dựng URL từ `server_host` /
-  `server_port` / `use_tls` đọc từ `server-client.json`:
-  `{scheme}://{server_host}:{server_port}/api/enroll-request`.
-- `client-2.0/client/mangoclient/agent.py:95` — `enroll_by_url(config, ...)`
-  POST tới đúng URL đó, không dùng host hardcode nào khác.
-- `client-2.0/client/run_client.py` — khi máy chưa enroll thì gọi
-  `enroll_by_url(cfg, ...)`; `ServerLink` sau đó nối WebSocket tới
-  `server_ws_url` (`config.py:100-102`), cũng dựng từ cùng 3 trường.
+- `client-2.0/client/mangoclient/config.py` — `server_enroll_url` dựng
+  URL từ `server_host` / `server_port` / `use_tls` đọc từ
+  `server-client.json`: `{scheme}://{server_host}:{server_port}/api/enroll`.
+- `client-2.0/client/mangoclient/agent.py` — `enroll(config, token="",
+  ...)` POST tới đúng URL đó; không có token thì payload **không chứa**
+  field `enrollment_token` (enroll không cần mã, máy vào pending chờ
+  duyệt). Token chỉ gửi kèm khi được truyền qua `--enroll-token` /
+  `MANGO_ENROLL_TOKEN` (tương thích Server cũ).
+- `client-2.0/client/run_client.py` — máy chưa có danh tính hợp lệ
+  (thiếu `machine_id`/`machine_secret`, hoặc secret không giải mã
+  được) thì xóa `enrollment_token` cũ con sót + danh tính dở dang rồi
+  tự enroll; máy đã có danh tính thì giữ nguyên, không enroll lại.
+  `ServerLink` sau đó nối WebSocket tới `server_ws_url`, cũng dựng từ
+  cùng 3 trường host/port/tls.
 - Vậy máy cài bằng bản CustomHost sẽ enroll (pending) lên đúng Server
   đã nhập, rồi Quản trị viên duyệt trên dashboard của Server đó.
 
@@ -100,9 +109,10 @@ Dùng khi máy con cần enroll vào một Mango Server khác (vd Server test, S
    nếu hỏi quyền Admin).
 2. Nhập **tên tài khoản + mật khẩu** dùng để điều khiển giao diện khi
    cần. (Bản CustomHost: nhập thêm Server host/cổng trước.)
-3. Bấm **Cài đặt**, đợi chạy xong. Mở dashboard của Server, tìm máy ở
-   mục chờ duyệt, bấm Duyệt.
+3. Bấm **Cài đặt** (không cần mã đăng ký), đợi chạy xong. Mở dashboard
+   của Server, tìm máy ở mục chờ duyệt, bấm Duyệt. (Cài đè lên máy đã
+   duyệt thì máy nối tiếp luôn, không hiện pending mới.)
 
 ## Trạng thái
 
-- Code 2.2.1 (chuẩn + CustomHost) trong repo; build trên PC1, test trên máy test trước khi phát hành (bản chuẩn cài zero-input, bản CustomHost nhập host tay + để trống host phải lỗi rõ ràng).
+- Code 2.2.2 (chuẩn + CustomHost, enroll không cần mã) trong repo; build trên PC1, test trên máy test trước khi phát hành (bản chuẩn cài zero-input, bản CustomHost nhập host tay + để trống host phải lỗi rõ ràng; máy mới hiện pending không cần mã, cài đè máy đã duyệt giữ nguyên danh tính).

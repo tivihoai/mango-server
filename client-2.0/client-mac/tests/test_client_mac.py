@@ -39,24 +39,24 @@ def _make_config(tmpdir, **overrides):
 
 
 class TestVersionConsistency(unittest.TestCase):
-    def test_all_versions_are_2_2_2(self):
+    def test_all_versions_are_2_2_4(self):
         from mangoclient import VERSION as client_version
         from mangoengine import core, server_tools
-        self.assertEqual(client_version, "2.2.2")
-        self.assertEqual(core.VERSION, "2.2.2")
-        self.assertEqual(server_tools.VERSION, "2.2.2")
+        self.assertEqual(client_version, "2.2.4")
+        self.assertEqual(core.VERSION, "2.2.4")
+        self.assertEqual(server_tools.VERSION, "2.2.4")
 
     def test_config_reports_running_version(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = _make_config(d)
-            self.assertEqual(cfg.client_version, "2.2.2")
+            self.assertEqual(cfg.client_version, "2.2.4")
 
 
 class TestMacConfig(unittest.TestCase):
     def test_defaults(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = _make_config(d)
-            self.assertEqual(len(cfg.data["server_allowed_tools"]), 40)
+            self.assertEqual(len(cfg.data["server_allowed_tools"]), 86)
             self.assertEqual(cfg.data["heartbeat_seconds"], 30)
             self.assertEqual(cfg.data["call_timeout_seconds"], 60)
             self.assertEqual(cfg.data.get("selfheal"), {})
@@ -221,7 +221,7 @@ class TestDirectEngine(unittest.TestCase):
         for name in sorted(core.CONTROL_TOOLS):
             self.assertIn(name, table)
 
-    def test_mango_status_reports_2_2_2(self):
+    def test_mango_status_reports_2_2_4(self):
         import json as _json
         from mangoengine.config import Config as EngineConfig
         from mangoengine.direct_engine import DirectEngine
@@ -233,7 +233,7 @@ class TestDirectEngine(unittest.TestCase):
             self.assertTrue(local.initialize())
             result = local.call_tool("mango_status", {})
             text = result["content"][0]["text"]
-            self.assertEqual(_json.loads(text)["version"], "2.2.2")
+            self.assertEqual(_json.loads(text)["version"], "2.2.4")
 
 
 class TestShellScripts(unittest.TestCase):
@@ -246,7 +246,7 @@ class TestShellScripts(unittest.TestCase):
 
     def test_install_mentions_new_version(self):
         text = (CLIENT_MAC_DIR / "install.sh").read_text(encoding="utf-8")
-        self.assertIn("2.2.2", text)
+        self.assertIn("2.2.4", text)
 
 
 class TestRunClientHelp(unittest.TestCase):
@@ -256,8 +256,271 @@ class TestRunClientHelp(unittest.TestCase):
             capture_output=True, text=True, timeout=30,
             cwd=str(CLIENT_MAC_DIR))
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("2.2.2", proc.stdout)
+        self.assertIn("2.2.4", proc.stdout)
 
+
+
+
+def _engine_config(tmpdir):
+    from mangoengine.config import Config as EngineConfig
+    p = Path(tmpdir) / "server-client.json"
+    p.write_text(json.dumps({}), encoding="utf-8")
+    return EngineConfig.load_from(str(p))
+
+
+class TestScope223(unittest.TestCase):
+    NEW_TOOLS = [
+        "run_command", "write_text_file", "copy_file", "move_file",
+        "delete_file", "kill_process", "terminate_process",
+        "mouse_drag", "mouse_path", "find_text_on_screen",
+        "read_window_text", "save_workflow", "run_workflow",
+        "run_saved_workflow", "delete_workflow", "auto_logon_status",
+        "control_login", "control_logout",
+        "desktop_status", "desktop_snapshot", "desktop_find", "desktop_get",
+        "desktop_click", "desktop_double_click", "desktop_right_click",
+        "desktop_type", "desktop_set_value", "desktop_clear",
+        "desktop_select", "desktop_toggle", "desktop_scroll",
+        "desktop_press", "desktop_launch", "desktop_list_apps",
+        "desktop_list_windows", "desktop_focus_window", "desktop_wait",
+        "desktop_clipboard_get", "desktop_clipboard_set",
+        "ui_click", "ui_set_text", "ui_get_text", "find_controls",
+        "registry_get", "registry_set", "set_display_resolution",
+    ]
+    STUB_TOOLS_NOT_IN_SCOPE = [
+        "powershell", "set_busy_overlay", "click_control", "click_label",
+        "multi_click", "set_control_text", "get_control_text",
+        "user_add", "user_remove", "user_set_default", "switch_user",
+        "auto_logon_enable", "auto_logon_disable",
+        "config_set_user_password", "tunnel_info",
+    ]
+
+    def test_scope_has_86_tools(self):
+        from mangoclient.config import DEFAULT_ALLOWED_TOOLS
+        self.assertEqual(len(DEFAULT_ALLOWED_TOOLS), 86)
+        self.assertEqual(len(set(DEFAULT_ALLOWED_TOOLS)), 86)
+
+    def test_new_tools_in_scope(self):
+        from mangoclient.config import DEFAULT_ALLOWED_TOOLS
+        for name in self.NEW_TOOLS:
+            self.assertIn(name, DEFAULT_ALLOWED_TOOLS)
+
+    def test_stubs_stay_out_of_scope(self):
+        from mangoclient.config import DEFAULT_ALLOWED_TOOLS
+        for name in self.STUB_TOOLS_NOT_IN_SCOPE:
+            self.assertNotIn(name, DEFAULT_ALLOWED_TOOLS)
+
+    def test_scope_migrates_old_config(self):
+        from mangoclient.config import ClientConfig, DEFAULT_ALLOWED_TOOLS
+        old_scope = list(DEFAULT_ALLOWED_TOOLS[:40])
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "server-client.json"
+            p.write_text(json.dumps({
+                "server_host": "127.0.0.1",
+                "server_port": 8443,
+                "server_allowed_tools": old_scope,
+                "client_version": "2.2.2",
+            }), encoding="utf-8")
+            cfg = ClientConfig(str(p))
+            self.assertEqual(sorted(cfg.data["server_allowed_tools"]),
+                             sorted(DEFAULT_ALLOWED_TOOLS))
+            self.assertEqual(cfg.data["client_version"], "2.2.4")
+            saved = json.loads(p.read_text(encoding="utf-8"))
+            self.assertEqual(saved["client_version"], "2.2.4")
+            self.assertEqual(sorted(saved["server_allowed_tools"]),
+                             sorted(DEFAULT_ALLOWED_TOOLS))
+
+    def test_scope_not_reexpanded_from_2_2_3(self):
+        # Len 2.2.4 tu 2.2.3: scope da thu hep tren dashboard phai
+        # giu nguyen, chi cap nhat client_version.
+        from mangoclient.config import ClientConfig
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "server-client.json"
+            p.write_text(json.dumps({
+                "server_host": "127.0.0.1",
+                "server_allowed_tools": ["system_info"],
+                "client_version": "2.2.3",
+            }), encoding="utf-8")
+            cfg = ClientConfig(str(p))
+            self.assertEqual(cfg.data["server_allowed_tools"], ["system_info"])
+            self.assertEqual(cfg.data["client_version"], "2.2.4")
+
+    def test_scope_not_changed_when_current(self):
+        from mangoclient.config import ClientConfig
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "server-client.json"
+            p.write_text(json.dumps({
+                "server_host": "127.0.0.1",
+                "server_allowed_tools": ["system_info"],
+                "client_version": "2.2.4",
+            }), encoding="utf-8")
+            cfg = ClientConfig(str(p))
+            self.assertEqual(cfg.data["server_allowed_tools"], ["system_info"])
+            self.assertEqual(cfg.data["client_version"], "2.2.4")
+
+
+class TestAppleScriptBuilders(unittest.TestCase):
+    def test_list_windows_script_has_no_outlines(self):
+        from mangoengine.core import _list_windows_script
+        script = _list_windows_script()
+        self.assertNotIn("outLines", script)
+        self.assertIn("resLines", script)
+        self.assertIn("System Events", script)
+
+    def test_ui_elements_script_has_position_fields(self):
+        from mangoengine.core import _ui_elements_script
+        for title in (None, "Safari"):
+            script = _ui_elements_script(title)
+            self.assertNotIn("outLines", script)
+            self.assertIn("resLines", script)
+            self.assertIn("position of el", script)
+            self.assertIn("size of el", script)
+        self.assertIn("Safari", _ui_elements_script("Safari"))
+
+
+class TestDesktopLabels(unittest.TestCase):
+    def setUp(self):
+        from mangoengine import desktop_mac
+        desktop_mac._DESKTOP_LABELS = []
+
+    def test_refresh_and_lookup(self):
+        from mangoengine import desktop_mac
+        els = desktop_mac._desktop_refresh([
+            {"role": "button", "title": "OK", "x": 10, "y": 20,
+             "width": 100, "height": 30}])
+        self.assertEqual([e["label"] for e in els], [1])
+        self.assertEqual(desktop_mac._desktop_lookup(1)["title"], "OK")
+        self.assertEqual(desktop_mac._desktop_lookup("1")["title"], "OK")
+        with self.assertRaises(Exception):
+            desktop_mac._desktop_lookup(99)
+
+    def test_center_requires_size(self):
+        from mangoengine import desktop_mac
+        self.assertEqual(desktop_mac._desktop_center(
+            {"x": 10, "y": 20, "width": 100, "height": 30}), (60, 35))
+        with self.assertRaises(Exception):
+            desktop_mac._desktop_center(
+                {"x": 10, "y": 20, "width": 0, "height": 0})
+
+    def test_click_uses_cached_label(self):
+        from unittest import mock
+        from mangoengine import core, desktop_mac
+        desktop_mac._desktop_refresh([
+            {"role": "button", "title": "OK", "x": 10, "y": 20,
+             "width": 100, "height": 30}])
+        with tempfile.TemporaryDirectory() as d:
+            cfg = _engine_config(d)
+            with mock.patch.object(core, "mouse_click",
+                                   return_value={"ok": True}) as mc:
+                res = desktop_mac.desktop_click(cfg, 1)
+            mc.assert_called_once_with(cfg, 60, 35, "left", 1)
+            self.assertTrue(res["ok"])
+
+    def test_desktop_tools_visible_in_core_namespace(self):
+        from mangoengine import core
+        for name in core.CONTROL_TOOLS:
+            if name.startswith("desktop_"):
+                self.assertTrue(callable(getattr(core, name, None)), name)
+
+
+class TestRegistryDefaults(unittest.TestCase):
+    def test_registry_get_builds_defaults_read(self):
+        from unittest import mock
+        from mangoengine import core
+        with tempfile.TemporaryDirectory() as d:
+            cfg = _engine_config(d)
+            with mock.patch.object(core, "_run",
+                                   return_value=(0, "1\n", "")) as run:
+                res = core.registry_get(cfg, "com.apple.dock", "autohide")
+            run.assert_called_once_with(
+                ["defaults", "read", "com.apple.dock", "autohide"], timeout=15)
+            self.assertEqual(res["domain"], "com.apple.dock")
+            self.assertEqual(res["value"], "1")
+
+    def test_registry_set_maps_bool(self):
+        from unittest import mock
+        from mangoengine import core
+        with tempfile.TemporaryDirectory() as d:
+            cfg = _engine_config(d)
+            with mock.patch.object(core, "_run",
+                                   return_value=(0, "", "")) as run:
+                res = core.registry_set(cfg, "com.apple.dock", "autohide", True)
+            run.assert_called_once_with(
+                ["defaults", "write", "com.apple.dock", "autohide", "-bool",
+                 "true"], timeout=15)
+            self.assertTrue(res["ok"])
+
+    def test_registry_rejects_windows_paths(self):
+        from mangoengine import core
+        from mangoengine.errors import MangoError
+        with tempfile.TemporaryDirectory() as d:
+            cfg = _engine_config(d)
+            with self.assertRaises(MangoError):
+                core.registry_get(cfg, "HKCU\\Software\\Foo", "Bar")
+
+
+class TestFileOpsRoundTrip(unittest.TestCase):
+    def test_write_copy_move_delete(self):
+        from mangoengine import core
+        with tempfile.TemporaryDirectory() as d:
+            cfg = _engine_config(d)
+            src = str(Path(d) / "a.txt")
+            core.write_text_file(cfg, src, "hello", overwrite=True)
+            self.assertEqual(core.read_text_file(cfg, src)["text"], "hello")
+            dst = str(Path(d) / "b.txt")
+            core.copy_file(cfg, src, dst)
+            core.move_file(cfg, dst, str(Path(d) / "c.txt"))
+            self.assertTrue(Path(d, "c.txt").exists())
+            core.delete_file(cfg, str(Path(d) / "c.txt"))
+            self.assertFalse(Path(d, "c.txt").exists())
+
+
+
+
+class TestCodelessEnroll(unittest.TestCase):
+    def _enroll_with_fake_server(self, token, **overrides):
+        from unittest import mock
+        from mangoclient import agent
+        captured = {}
+        def fake_post(url, payload):
+            captured["url"] = url
+            captured["payload"] = payload
+            return {"ok": True, "machine_id": "m-new",
+                    "secret": "s-new", "status": "pending"}
+        with tempfile.TemporaryDirectory() as td:
+            cfg = _make_config(td, machine_id="", machine_secret="",
+                               **overrides)
+            with mock.patch.object(agent, "_post_json", fake_post):
+                data = agent.enroll(cfg, token, "may-moi", "")
+            saved = json.loads(
+                (Path(td) / "server-client.json").read_text(encoding="utf-8"))
+        return captured, data, cfg, saved
+
+    def test_enroll_without_code_omits_token_and_clears_stale(self):
+        captured, data, cfg, saved = self._enroll_with_fake_server(
+            "", enrollment_token="ma-cu-stale")
+        self.assertNotIn("enrollment_token", captured["payload"])
+        self.assertEqual(data["status"], "pending")
+        self.assertEqual(cfg.data["machine_id"], "m-new")
+        self.assertNotIn("enrollment_token", cfg.data)
+        self.assertNotIn("enrollment_token", saved)
+
+    def test_enroll_with_code_passes_token_for_old_server(self):
+        captured, data, cfg, saved = self._enroll_with_fake_server("ma-cu")
+        self.assertEqual(captured["payload"]["enrollment_token"], "ma-cu")
+        self.assertNotIn("enrollment_token", saved)
+
+    def test_run_client_and_installer_need_no_code(self):
+        root = CLIENT_MAC_DIR
+        run = (root / "run_client.py").read_text(encoding="utf-8")
+        self.assertNotIn("Chua enroll va khong co ma dang ky", run)
+        self.assertIn("tu enroll khong can ma", run)
+        self.assertIn("pending", run)
+        install = (root / "install.sh").read_text(encoding="utf-8")
+        self.assertIn("Khong can ma dang ky", install)
+        self.assertNotIn("lay ma dang ky tren dashboard", install)
+        # Cai lai giu identity + xoa ma cu: logic trong install.sh.
+        self.assertIn('cfg.pop("enrollment_token", None)', install)
+        self.assertIn('cfg.get("machine_id")', install)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

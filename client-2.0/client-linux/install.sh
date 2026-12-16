@@ -1,9 +1,10 @@
 #!/bin/sh
-# Cai dat Mango Client Linux (Ubuntu) 2.2.2.
+# Cai dat Mango Client Linux (Ubuntu) 2.2.3.
 #
-# Cach dung (trong thu muc vua giai nen MangoClient-2.2.2-linux.zip):
-#   sh install.sh --server-url https://your-server.example.com:8443 --enroll-token <ma-dang-ky>
-#   sh install.sh --server-url https://your-server.example.com:8443   # enroll sau bang tay
+# Cach dung (trong thu muc vua giai nen MangoClient-2.2.3-linux.zip):
+#   sh install.sh --server-url https://your-server.example.com:8443
+#   # KHONG can ma dang ky: client tu enroll, may moi cho duyet tren dashboard.
+#   # Chi khi noi Server cu con bat ma moi them: --enroll-token <ma-dang-ky>
 #   sh install.sh --help
 #
 # Cac buoc:
@@ -11,8 +12,10 @@
 #   2. Chep code vao $HOME/.local/share/MangoClient (mac dinh; doi bang
 #      --install-dir). KHONG can sudo (cai trong thu muc cua user).
 #   3. Tao/cap nhat ~/.config/MangoClient/server-client.json
-#      (server_host/port/use_tls + ma dang ky neu co). GIU LAI file cu
-#      neu da co (khong ghi de machine_id/secret). File config duoc
+#      (server_host/port/use_tls; ma dang ky chi ghi khi duoc
+#      truyen cho Server cu). GIU LAI file cu neu da co — cai lai
+#      tren may da enroll thi giu nguyen machine_id/secret, khong
+#      enroll lai, va xoa enrollment_token cu con sot. File config duoc
 #      chmod 600 (chi user doc duoc).
 #   4. Dang ky systemd user service mango-client.service (chay luc dang
 #      nhap, tu chay lai khi crash) + chay client lan dau. Neu may
@@ -35,7 +38,8 @@ NO_DEPS=0
 usage() {
   echo "Dung: sh install.sh --server-url https://host:8443 [--enroll-token <ma>] [--install-dir <thu-muc>] [--no-deps]"
   echo "  --server-url   URL Server dang https://host:port (BAT BUOC neu chua co server-client.json)"
-  echo "  --enroll-token Ma dang ky lay tren dashboard (tab Dang ky); co the enroll sau"
+  echo "  --enroll-token Ma dang ky TUY CHON, chi can cho Server cu con bat ma"
+  echo "                 (mac dinh khong can ma: client tu enroll, cho duyet tren dashboard)"
   echo "  --install-dir  Thu muc cai code (mac dinh: \$HOME/.local/share/MangoClient)"
   echo "  --no-deps      Khong cai websockets/certifi (khi da cai san roi)"
   exit "${1:-0}"
@@ -91,11 +95,18 @@ if [ ! -f "$CONFIG_FILE" ]; then
   cp "$SRC_DIR/server-client.example.json" "$CONFIG_FILE"
   echo "Da tao $CONFIG_FILE tu mau."
 fi
-if [ -n "$SERVER_URL" ] || [ -n "$ENROLL_TOKEN" ]; then
-  python3 - "$CONFIG_FILE" "$SERVER_URL" "$ENROLL_TOKEN" <<'PYEOF'
+# Chuan hoa config (luon chay, ke ca cai lai khong tham so):
+# - Giu nguyen identity cu (machine_id/machine_secret) neu da enroll.
+# - enrollment_token chi ghi khi nguoi cai truyen --enroll-token cho
+#   Server cu VA may chua enroll; nguoc lai xoa ma cu con sot de
+#   client enroll khong can ma (pending cho duyet tren dashboard).
+python3 - "$CONFIG_FILE" "$SERVER_URL" "$ENROLL_TOKEN" <<'PYEOF'
 import json, sys, urllib.parse
 path, url, token = sys.argv[1], sys.argv[2], sys.argv[3]
-cfg = json.loads(open(path, encoding="utf-8").read())
+try:
+    cfg = json.loads(open(path, encoding="utf-8").read())
+except Exception as exc:
+    raise SystemExit(f"Config {path} khong doc duoc ({exc}) — sua/xoa file roi cai lai.")
 if url:
     p = urllib.parse.urlparse(url)
     if not p.scheme or not p.hostname:
@@ -104,12 +115,14 @@ if url:
     if p.port:
         cfg["server_port"] = p.port
     cfg["use_tls"] = (p.scheme == "https")
-if token:
+enrolled = bool(cfg.get("machine_id")) and bool(cfg.get("machine_secret"))
+if token and not enrolled:
     cfg["enrollment_token"] = token
+else:
+    cfg.pop("enrollment_token", None)
 open(path, "w", encoding="utf-8").write(json.dumps(cfg, ensure_ascii=False, indent=1))
 PYEOF
-  echo "Da ghi Server URL / ma dang ky vao $CONFIG_FILE."
-fi
+echo "Da chuan hoa $CONFIG_FILE (giu identity cu neu co; ma dang ky chi ghi khi duoc truyen cho Server cu)."
 # Khoa quyen file config (chi user doc duoc).
 chmod 600 "$CONFIG_FILE" 2>/dev/null || true
 
@@ -151,16 +164,16 @@ else
 fi
 
 echo ""
-echo "XONG. Mango Client Linux 2.2.2 da cai:"
+echo "XONG. Mango Client Linux 2.2.3 da cai:"
 echo "  Code:   $INSTALL_DIR"
 echo "  Config: $CONFIG_FILE"
 echo "  Log:    $HOME/.local/share/MangoClient/logs/client.log"
 echo ""
 echo "Buoc tiep theo:"
-echo "  1. Neu chua enroll: lay ma dang ky tren dashboard (tab Dang ky -> Tao ma moi),"
-echo "     roi chay: python3 $INSTALL_DIR/run_client.py --enroll-token <ma>"
-echo "     (hoac chay lai install.sh kem --enroll-token <ma>)."
-echo "  2. Duyet may tren dashboard (may moi o trang thai pending)."
+echo "  1. Khong can ma dang ky: client tu enroll, may moi o trang thai"
+echo "     pending cho duyet. Cai lai tren may da enroll thi giu nguyen"
+echo "     identity cu, khong enroll lai."
+echo "  2. Duyet may tren dashboard (tab May -> may pending -> Duyet)."
 echo "  3. Cai them cong cu Linux neu can (xem README-linux.md):"
 echo "       - Chuot/ban phim/cua so (X11): sudo apt install xdotool wmctrl x11-utils"
 echo "       - Chup man hinh: sudo apt install gnome-screenshot (GNOME/X11) hoac grim (Wayland)"

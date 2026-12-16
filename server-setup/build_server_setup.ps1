@@ -1,17 +1,17 @@
-﻿# Build MangoServer-Setup-1.2.2.exe - CHAY TREN WINDOWS (may build).
+﻿# Build MangoServer-Setup-1.3.2.exe - CHAY TREN WINDOWS (may build).
 # Cach chay (mo PowerShell tai thu muc server-setup, quyen thuong la du):
 #   powershell -ExecutionPolicy Bypass -File .\build_server_setup.ps1
 #   powershell -ExecutionPolicy Bypass -File .\build_server_setup.ps1 -MangoMCPZip "C:\MangoMCP-Package\MangoMCP-0.14.2-win64-full.zip"
 #
 # Lam 3 viec:
-#  1. Dong goi server 1.2.2 (thu muc server/ + install_server.ps1 +
-#     uninstall_server.ps1 + set_admin.py) thanh MangoServer-1.2.2.zip
+#  1. Dong goi server 1.3.2 (thu muc server/ + install_server.ps1 +
+#     uninstall_server.ps1 + set_admin.py) thanh MangoServer-1.3.2.zip
 #     (loai __pycache__).
 #  2. Bien dich MangoServerSetup.cs bang csc.exe (.NET Framework 4.0),
 #     nhung 2 zip lam resource (MangoMCPFull.zip + MangoServer.zip). Goi
 #     MangoMCP Full chi dung de lay thu muc python lam runtime (KHONG cai
 #     MangoMCP).
-#  3. Xuat MangoServer-Setup-1.2.2.exe + in SHA-256 de kiem chung.
+#  3. Xuat MangoServer-Setup-1.3.2.exe + in SHA-256 de kiem chung.
 #
 # Gioi han (noi that): file exe CHI build duoc tren Windows - can csc.exe
 # + goi MangoMCP Full (chi co tren may Windows, mac dinh tim trong
@@ -20,7 +20,7 @@
 param(
     [string]$MangoMCPZip = "",
     [string]$OutDir = "",
-    [string]$Version = "1.2.2"
+    [string]$Version = "1.3.2"
 )
 $ErrorActionPreference = "Stop"
 # --- ENCODING GUARD: file .ps1 phai la UTF-8 BOM + CRLF sach, ParseFile 0 loi ---
@@ -89,20 +89,20 @@ if ([string]::IsNullOrWhiteSpace($OutDir)) { $OutDir = $setupDir }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 if (-not (Test-Path "$serverDir\run_server.py")) {
-    throw "Khong thay code server 1.2.2 tai $serverDir (thieu run_server.py). Hay chay script nay tu thu muc server-setup cua mango-server."
+    throw "Khong thay code server 1.3.2 tai $serverDir (thieu run_server.py). Hay chay script nay tu thu muc server-setup cua mango-server."
 }
 if (-not (Test-Path "$serverDir\mangoserver\app.py")) {
-    throw "Khong thay code server 1.2.2 tai $serverDir (thieu mangoserver\app.py)."
+    throw "Khong thay code server 1.3.2 tai $serverDir (thieu mangoserver\app.py)."
 }
 if (-not (Test-Path "$serverDir\mangoserver\dashboard.py")) {
-    throw "Khong thay code server 1.2.2 tai $serverDir (thieu mangoserver\dashboard.py)."
+    throw "Khong thay code server 1.3.2 tai $serverDir (thieu mangoserver\dashboard.py)."
 }
 if (-not (Test-Path "$serverDir\mangoserver\auth.py")) {
-    throw "Khong thay code server 1.2.2 tai $serverDir (thieu mangoserver\auth.py)."
+    throw "Khong thay code server 1.3.2 tai $serverDir (thieu mangoserver\auth.py)."
 }
 $verText = Get-Content "$serverDir\mangoserver\__init__.py" -Raw
-if ($verText -notmatch [regex]::Escape("VERSION = `"$Version`"")) {
-    throw "VERSION trong mangoserver\__init__.py khong phai $Version - hay kiem tra lai truoc khi build."
+if ($verText -notmatch 'VERSION\s*=\s*"1\.3\.2"') {
+    throw "VERSION trong mangoserver\__init__.py khong phai 1.3.2 - hay kiem tra lai truoc khi build."
 }
 if (-not (Test-Path "$setupDir\MangoServerSetup.cs")) { throw "Thieu $setupDir\MangoServerSetup.cs" }
 if (-not (Test-Path "$setupDir\install_server.ps1")) { throw "Thieu $setupDir\install_server.ps1" }
@@ -137,7 +137,7 @@ if ([string]::IsNullOrWhiteSpace($MangoMCPZip) -or -not (Test-Path $MangoMCPZip)
 }
 Write-Host "Goi MangoMCP Full (lay python): $MangoMCPZip ($( '{0:N1} MB' -f ((Get-Item $MangoMCPZip).Length / 1MB) ))"
 
-# --- 1. Dong goi server 1.2.2 ---
+# --- 1. Dong goi server 1.3.2 ---
 $stage = Join-Path $env:TEMP "MangoServer-Stage-$Version"
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
@@ -158,7 +158,7 @@ Test-NoReservedVariableNames "$stage\uninstall_server.ps1"
 # Kiem tra nhanh: code server dong goi phai bien dich duoc (python -m py_compile).
 $pyCheck = "C:\MangoMCP\python\python.exe"
 if (Test-Path $pyCheck) {
-    & $pyCheck -m py_compile "$stage\run_server.py" "$stage\set_admin.py" "$stage\mangoserver\app.py" "$stage\mangoserver\auth.py" "$stage\mangoserver\dashboard.py" "$stage\mangoserver\hub.py" "$stage\mangoserver\monitor.py" "$stage\mangoserver\registry.py"
+    & $pyCheck -m py_compile "$stage\run_server.py" "$stage\set_admin.py" "$stage\mangoserver\__init__.py" "$stage\mangoserver\app.py" "$stage\mangoserver\auth.py" "$stage\mangoserver\dashboard.py" "$stage\mangoserver\hub.py" "$stage\mangoserver\installers.py" "$stage\mangoserver\mcp_endpoint.py" "$stage\mangoserver\monitor.py" "$stage\mangoserver\oauth.py" "$stage\mangoserver\packages.py" "$stage\mangoserver\registry.py" "$stage\mangoserver\security.py" "$stage\mangoserver\server_ops.py" "$stage\mangoserver\store.py" "$stage\mangoserver\toolgroups.py"
     if ($LASTEXITCODE -ne 0) { throw "Code server dong goi loi cu phap (py_compile that bai) - hay sua truoc khi build." }
     Write-Host "Code server dong goi bien dich duoc (py_compile OK)."
 } else {

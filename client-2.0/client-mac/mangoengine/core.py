@@ -19,9 +19,7 @@ Cach lam tren macOS (khong them dependency, chi dung thu macOS co san
   may da cai (brew install tesseract); chua cai thi bao ro loi
   PLATFORM_UNSUPPORTED thay vi crash.
 
-Tool chi co tren Windows (registry, WMI, auto-logon, PowerShell,
-agent-desktop.exe, UI Automation sau...) duoc stub ro rang: tra loi
-PLATFORM_UNSUPPORTED "khong ho tro tren macOS" thay vi crash.
+Tool chi co tren Windows (registry, PowerShell, agent-desktop.exe, ...) duoc stub ro rang: tra loi PLATFORM_UNSUPPORTED "khong ho tro tren macOS" thay vi crash. Rieng bo desktop_* da co ban that tren macOS tu 2.2.3 (xem desktop_mac.py). Rieng bo desktop_* da co ban that tren macOS tu 2.2.3 (xem desktop_mac.py). Rieng bo desktop_* da co ban that tren macOS tu 2.2.3 (xem desktop_mac.py). Rieng bo desktop_* da co ban that tren macOS tu 2.2.3 (xem desktop_mac.py). Rieng bo desktop_* da co ban that tren macOS tu 2.2.3 (xem desktop_mac.py). Rieng bo desktop_* da co ban that tren macOS tu 2.2.3 (xem desktop_mac.py). Rieng bo desktop_* da co ban that tren macOS tu 2.2.3 (xem desktop_mac.py). Rieng bo desktop_* da co ban that tren macOS tu 2.2.3 (xem desktop_mac.py). Rieng bo desktop_* da co ban that tren macOS tu 2.2.3 (xem desktop_mac.py).
 """
 import base64
 import ctypes
@@ -41,7 +39,7 @@ from pathlib import Path
 
 from .errors import MangoError, invalid_args, permission_denied, platform_unsupported
 
-VERSION = "2.2.2"
+VERSION = "2.2.4"
 
 STARTED_AT = time.time()
 
@@ -710,30 +708,314 @@ def display_inventory(config):
     return {"displays": displays}
 
 
-def list_windows(config):
-    """Liet ke cua so dang mo qua System Events (AppleScript).
 
-    Tra {"windows": [{title, app, x, y, width, height}]}. Chi thay
-    cua so cua app co giao dien (background only = false)."""
-    require(config, "input")
-    script = """
+def _list_windows_script():
+    """AppleScript liet ke cua so (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines`. AppleScript khong
+    phan biet hoa/thuong nen `outLines` == `outlines` (so nhieu cua
+    lop `outline` trong System Events) -> loi -10006 "Can't set every
+    outline to {}" o ca list_windows va _ui_elements.
+    """
+    return """
 tell application "System Events"
-  set outLines to {}
+  set resLines to {}
   repeat with p in (every process whose background only is false)
     try
       repeat with w in (every window of p)
-        set wName to name of w
-        set wPos to position of w
-        set wSize to size of w
-        set end of outLines to (name of p) & (character id 31) & wName & (character id 31) & (item 1 of wPos) & (character id 31) & (item 2 of wPos) & (character id 31) & (item 1 of wSize) & (character id 31) & (item 2 of wSize)
+        try
+          set wName to name of w
+          set wPos to position of w
+          set wSize to size of w
+          set end of resLines to (name of p) & (character id 31) & wName & (character id 31) & (item 1 of wPos) & (character id 31) & (item 2 of wPos) & (character id 31) & (item 1 of wSize) & (character id 31) & (item 2 of wSize)
+        end try
       end repeat
     end try
   end repeat
   set AppleScript's text item delimiters to linefeed
-  return outLines as string
+  return resLines as string
 end tell
 """
-    out = _osascript(script, timeout=30)
+
+
+
+def _list_windows_script():
+    """AppleScript liet ke cua so (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines`. AppleScript khong
+    phan biet hoa/thuong nen `outLines` == `outlines` (so nhieu cua
+    lop `outline` trong System Events) -> loi -10006 "Can't set every
+    outline to {}" o ca list_windows va _ui_elements.
+    """
+    return """
+tell application "System Events"
+  set resLines to {}
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        try
+          set wName to name of w
+          set wPos to position of w
+          set wSize to size of w
+          set end of resLines to (name of p) & (character id 31) & wName & (character id 31) & (item 1 of wPos) & (character id 31) & (item 2 of wPos) & (character id 31) & (item 1 of wSize) & (character id 31) & (item 2 of wSize)
+        end try
+      end repeat
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _list_windows_script():
+    """AppleScript liet ke cua so (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines`. AppleScript khong
+    phan biet hoa/thuong nen `outLines` == `outlines` (so nhieu cua
+    lop `outline` trong System Events) -> loi -10006 "Can't set every
+    outline to {}" o ca list_windows va _ui_elements.
+    """
+    return """
+tell application "System Events"
+  set resLines to {}
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        try
+          set wName to name of w
+          set wPos to position of w
+          set wSize to size of w
+          set end of resLines to (name of p) & (character id 31) & wName & (character id 31) & (item 1 of wPos) & (character id 31) & (item 2 of wPos) & (character id 31) & (item 1 of wSize) & (character id 31) & (item 2 of wSize)
+        end try
+      end repeat
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _list_windows_script():
+    """AppleScript liet ke cua so (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines`. AppleScript khong
+    phan biet hoa/thuong nen `outLines` == `outlines` (so nhieu cua
+    lop `outline` trong System Events) -> loi -10006 "Can't set every
+    outline to {}" o ca list_windows va _ui_elements.
+    """
+    return """
+tell application "System Events"
+  set resLines to {}
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        try
+          set wName to name of w
+          set wPos to position of w
+          set wSize to size of w
+          set end of resLines to (name of p) & (character id 31) & wName & (character id 31) & (item 1 of wPos) & (character id 31) & (item 2 of wPos) & (character id 31) & (item 1 of wSize) & (character id 31) & (item 2 of wSize)
+        end try
+      end repeat
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _list_windows_script():
+    """AppleScript liet ke cua so (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines`. AppleScript khong
+    phan biet hoa/thuong nen `outLines` == `outlines` (so nhieu cua
+    lop `outline` trong System Events) -> loi -10006 "Can't set every
+    outline to {}" o ca list_windows va _ui_elements.
+    """
+    return """
+tell application "System Events"
+  set resLines to {}
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        try
+          set wName to name of w
+          set wPos to position of w
+          set wSize to size of w
+          set end of resLines to (name of p) & (character id 31) & wName & (character id 31) & (item 1 of wPos) & (character id 31) & (item 2 of wPos) & (character id 31) & (item 1 of wSize) & (character id 31) & (item 2 of wSize)
+        end try
+      end repeat
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _list_windows_script():
+    """AppleScript liet ke cua so (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines`. AppleScript khong
+    phan biet hoa/thuong nen `outLines` == `outlines` (so nhieu cua
+    lop `outline` trong System Events) -> loi -10006 "Can't set every
+    outline to {}" o ca list_windows va _ui_elements.
+    """
+    return """
+tell application "System Events"
+  set resLines to {}
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        try
+          set wName to name of w
+          set wPos to position of w
+          set wSize to size of w
+          set end of resLines to (name of p) & (character id 31) & wName & (character id 31) & (item 1 of wPos) & (character id 31) & (item 2 of wPos) & (character id 31) & (item 1 of wSize) & (character id 31) & (item 2 of wSize)
+        end try
+      end repeat
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _list_windows_script():
+    """AppleScript liet ke cua so (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines`. AppleScript khong
+    phan biet hoa/thuong nen `outLines` == `outlines` (so nhieu cua
+    lop `outline` trong System Events) -> loi -10006 "Can't set every
+    outline to {}" o ca list_windows va _ui_elements.
+    """
+    return """
+tell application "System Events"
+  set resLines to {}
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        try
+          set wName to name of w
+          set wPos to position of w
+          set wSize to size of w
+          set end of resLines to (name of p) & (character id 31) & wName & (character id 31) & (item 1 of wPos) & (character id 31) & (item 2 of wPos) & (character id 31) & (item 1 of wSize) & (character id 31) & (item 2 of wSize)
+        end try
+      end repeat
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _list_windows_script():
+    """AppleScript liet ke cua so (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines`. AppleScript khong
+    phan biet hoa/thuong nen `outLines` == `outlines` (so nhieu cua
+    lop `outline` trong System Events) -> loi -10006 "Can't set every
+    outline to {}" o ca list_windows va _ui_elements.
+    """
+    return """
+tell application "System Events"
+  set resLines to {}
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        try
+          set wName to name of w
+          set wPos to position of w
+          set wSize to size of w
+          set end of resLines to (name of p) & (character id 31) & wName & (character id 31) & (item 1 of wPos) & (character id 31) & (item 2 of wPos) & (character id 31) & (item 1 of wSize) & (character id 31) & (item 2 of wSize)
+        end try
+      end repeat
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _list_windows_script():
+    """AppleScript liet ke cua so (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines`. AppleScript khong
+    phan biet hoa/thuong nen `outLines` == `outlines` (so nhieu cua
+    lop `outline` trong System Events) -> loi -10006 "Can't set every
+    outline to {}" o ca list_windows va _ui_elements.
+    """
+    return """
+tell application "System Events"
+  set resLines to {}
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        try
+          set wName to name of w
+          set wPos to position of w
+          set wSize to size of w
+          set end of resLines to (name of p) & (character id 31) & wName & (character id 31) & (item 1 of wPos) & (character id 31) & (item 2 of wPos) & (character id 31) & (item 1 of wSize) & (character id 31) & (item 2 of wSize)
+        end try
+      end repeat
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _list_windows_script():
+    """AppleScript liet ke cua so (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines`. AppleScript khong
+    phan biet hoa/thuong nen `outLines` == `outlines` (so nhieu cua
+    lop `outline` trong System Events) -> loi -10006 "Can't set every
+    outline to {}" o ca list_windows va _ui_elements.
+    """
+    return """
+tell application "System Events"
+  set resLines to {}
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        try
+          set wName to name of w
+          set wPos to position of w
+          set wSize to size of w
+          set end of resLines to (name of p) & (character id 31) & wName & (character id 31) & (item 1 of wPos) & (character id 31) & (item 2 of wPos) & (character id 31) & (item 1 of wSize) & (character id 31) & (item 2 of wSize)
+        end try
+      end repeat
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+def list_windows(config):
+    """Liet ke cua so dang mo qua System Events (AppleScript).
+
+    Tra {"windows": [{title, app, x, y, width, height}]}. Chi thay
+    cua so cua app co giao dien (background only = false).
+    """
+    require(config, "input")
+    out = _osascript(_list_windows_script(), timeout=30)
     windows = []
     for line in out.splitlines():
         parts = line.split("\x1f")
@@ -746,6 +1028,7 @@ end tell
         windows.append({"app": parts[0], "title": parts[1],
                         "x": x, "y": y, "width": w, "height": h})
     return {"windows": windows}
+
 
 
 def screenshot(config):
@@ -1518,39 +1801,163 @@ def set_busy_overlay(config, active: bool, message: str = ""):
         "Tren macOS dung notify_on_screen de bao cho nguoi ngoi may.")
 
 
-def set_display_resolution(config, width: int, height: int):
-    """Doi do phan giai man hinh: macOS khong co API san. Can cai
-    displayplacer (brew install displayplacer) — ban nay chua ho tro."""
-    raise platform_unsupported(
-        "Doi do phan giai can displayplacer (chua ho tro)",
-        "Cai bang 'brew install displayplacer' roi dung run_command: "
-        "displayplacer \"id:<id> res:<width>x<height>\" (xem display_inventory).")
 
-# ---------- Registry (Windows-only) ----------
+
+
+
+
+
+
+
+
+
+def set_display_resolution(config, width: int, height: int):
+    """Doi do phan giai man hinh chinh bang `displayplacer` (2.2.3).
+
+    macOS khong co API san: can `brew install displayplacer`. Lay id
+    man hinh chinh tu `displayplacer list` (block co "main display",
+    neu khong thi block dau tien), roi chay
+    `displayplacer "id:<id> res:<w>x<h>"`.
+    """
+    require(config, "admin")
+    if not shutil.which("displayplacer"):
+        raise platform_unsupported(
+            "Doi do phan giai can displayplacer (chua cai)",
+            "Cai bang 'brew install displayplacer' roi goi lai. "
+            "Hoac dung run_command: displayplacer \"id:<id> res:<w>x<h>\" "
+            "(xem displayplacer list).")
+    rc, out, err = _run(["displayplacer", "list"], timeout=15)
+    if rc != 0:
+        raise MangoError("DISPLAYPLACER_FAILED",
+                         "Khong doc duoc danh sach man hinh: " + err.strip()[:200],
+                         retryable=False)
+    display_id = None
+    for block in out.split("Persistent screen id:")[1:]:
+        did = block.strip().splitlines()[0].strip() if block.strip() else ""
+        if not did:
+            continue
+        if display_id is None:
+            display_id = did
+        if "main display" in block.lower():
+            display_id = did
+            break
+    if not display_id:
+        raise MangoError("DISPLAY_NOT_FOUND",
+                         "Khong tim thay id man hinh chinh tu displayplacer list.",
+                         retryable=False)
+    rc, _o, err = _run(["displayplacer",
+                        f"id:{display_id} res:{int(width)}x{int(height)}"],
+                       timeout=30)
+    if rc != 0:
+        raise MangoError("DISPLAYPLACER_FAILED",
+                         "Doi do phan giai that bai: " + err.strip()[:300],
+                         retryable=False)
+    return {"ok": True, "width": int(width), "height": int(height),
+            "display_id": display_id}
+
+
+
+def _defaults_domain(path: str) -> str:
+    """Chuan hoa 'path' kieu Windows thanh domain cua `defaults`.
+
+    Chap nhan: bundle id (com.apple.dock), '-g' / 'NSGlobalDomain',
+    duong dan plist tuyet doi (/Library/Preferences/com.apple.X).
+    Duong dan Registry Windows (HKCU, HKLM, ...) khong co nghia
+    tren macOS -> bao loi ro thay vi doan mo.
+    """
+    p = (path or "").strip()
+    if not p:
+        raise invalid_args("path rong (can domain cua defaults, vd com.apple.dock).")
+    if p.upper().startswith(("HKCU", "HKLM", "HKCR", "HKU", "HKCC")):
+        raise MangoError(
+            "REGISTRY_WINDOWS_ONLY",
+            f"Duong dan Registry Windows '{p}' khong co tren macOS.",
+            retryable=False)
+    if p in ("-g", "NSGlobalDomain"):
+        return "NSGlobalDomain"
+    return p
+
 
 def registry_get(config, path: str, name: str = None):
-    """Registry chi co tren Windows. Tren macOS cai dat he thong nam
-    trong `defaults` — dung run_command: defaults read <domain> <key>."""
-    raise platform_unsupported(
-        "Registry chi co tren Windows",
-        "Tren macOS dung run_command: defaults read <domain> <key> "
-        "(vd defaults read com.apple.dock autohide).")
+    """Doc gia tri bang `defaults read <domain> [key]` (2.2.3).
+
+    Anh xa: path = domain (bundle id, '-g', hoac duong dan plist),
+    name = key. Khong co name thi tra toan bo domain (dang text plist).
+    """
+    require(config, "files_read")
+    domain = _defaults_domain(path)
+    argv = ["defaults", "read", domain]
+    if name:
+        argv.append(name)
+    rc, out, err = _run(argv, timeout=15)
+    if rc != 0:
+        raise MangoError("DEFAULTS_NOT_FOUND",
+                         f"Khong doc duoc '{domain}'" +
+                         (f" key '{name}'" if name else "") + ": " +
+                         err.strip()[:200], retryable=False)
+    return {"domain": domain, "key": name or "", "value": out.strip(),
+            "raw": out.strip()}
 
 
 def registry_set(config, path: str, name: str, value, reg_type: str = "SZ"):
-    """Registry chi co tren Windows. Tren macOS dung run_command:
-    defaults write <domain> <key> <value>."""
-    raise platform_unsupported(
-        "Registry chi co tren Windows",
-        "Tren macOS dung run_command: defaults write <domain> <key> <value>.")
+    """Ghi gia tri bang `defaults write <domain> <key> <type> <value>` (2.2.3).
+
+    Anh xa reg_type Windows -> defaults: SZ/EXPAND_SZ -> -string,
+    DWORD/QWORD -> -int, BINARY -> khong ho tro, MULTI_SZ -> -array.
+    Gia tri Python bool/int/float/str duoc map tuong ung (-bool/-int/
+    -float/-string). Ghi vao /Library/Preferences can sudo -> neu that
+    bai vi quyen thi bao ro (dung run_command voi sudo).
+    """
+    require(config, "files_write")
+    if not name:
+        raise invalid_args("name rong (can key cua defaults).")
+    domain = _defaults_domain(path)
+    t = (reg_type or "SZ").upper()
+    if isinstance(value, bool):
+        flag, val = "-bool", "true" if value else "false"
+    elif isinstance(value, int):
+        flag, val = "-int", str(value)
+    elif isinstance(value, float):
+        flag, val = "-float", repr(value)
+    elif t in ("DWORD", "QWORD"):
+        flag, val = "-int", str(int(value))
+    elif t == "MULTI_SZ":
+        if not isinstance(value, list):
+            raise invalid_args("MULTI_SZ can value la list.")
+        flag, val = "-array", None
+    elif t == "BINARY":
+        raise MangoError("UNSUPPORTED_TYPE",
+                         "defaults khong ghi kieu BINARY truc tiep; dung "
+                         "run_command voi `defaults write ... -data`.",
+                         retryable=False)
+    else:
+        flag, val = "-string", str(value)
+    argv = ["defaults", "write", domain, name, flag]
+    if val is not None:
+        argv.append(val)
+    elif isinstance(value, list):
+        argv.extend(str(v) for v in value)
+    rc, _o, err = _run(argv, timeout=15)
+    if rc != 0:
+        raise MangoError("DEFAULTS_WRITE_FAILED",
+                         f"Khong ghi duoc '{domain}' key '{name}': " +
+                         err.strip()[:200] +
+                         " (domain he thong can sudo: dung run_command).",
+                         retryable=False)
+    return {"ok": True, "domain": domain, "key": name, "type": flag}
 
 
 # ---------- UI Automation (chi doc duoc, qua System Events) ----------
 
-def _ui_elements(window_title=None, timeout=30):
-    """Liet ke phan tu UI cua cua so dang focus (hoac cua so co ten
-    window_title) qua System Events. Tra list dict {role, title, value}.
-    Best-effort: app khong ho tro Accessibility thi tra list rong."""
+
+def _ui_elements_script(window_title=None):
+    """AppleScript liet ke phan tu UI (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines` (xem _list_windows_script:
+    AppleScript khong phan biet hoa/thuong nen `outLines` == `outlines` ->
+    loi -10006). Them toa do/kich thuoc (x/y/width/height) cho moi phan tu
+    de ui_click/desktop_* click duoc theo tam phan tu.
+    """
     if window_title:
         q = _applescript_quote(window_title)
         target = f"""
@@ -1576,10 +1983,10 @@ def _ui_elements(window_title=None, timeout=30):
     set els to entire contents of front window
   end tell
 """
-    script = f"""
+    return f"""
 tell application "System Events"
 {target}
-  set outLines to {{}}
+  set resLines to {{}}
   repeat with el in els
     try
       set r to role of el
@@ -1591,21 +1998,661 @@ tell application "System Events"
       try
         set v to value of el as string
       end try
-      set end of outLines to r & (character id 31) & t & (character id 31) & v
+      set px to 0
+      set py to 0
+      set pw to 0
+      set ph to 0
+      try
+        set px to item 1 of position of el
+        set py to item 2 of position of el
+        set pw to item 1 of size of el
+        set ph to item 2 of size of el
+      end try
+      set end of resLines to r & (character id 31) & t & (character id 31) & v & (character id 31) & px & (character id 31) & py & (character id 31) & pw & (character id 31) & ph
     end try
   end repeat
   set AppleScript's text item delimiters to linefeed
-  return outLines as string
+  return resLines as string
 end tell
 """
-    out = _osascript(script, timeout=timeout)
+
+
+
+def _ui_elements_script(window_title=None):
+    """AppleScript liet ke phan tu UI (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines` (xem _list_windows_script:
+    AppleScript khong phan biet hoa/thuong nen `outLines` == `outlines` ->
+    loi -10006). Them toa do/kich thuoc (x/y/width/height) cho moi phan tu
+    de ui_click/desktop_* click duoc theo tam phan tu.
+    """
+    if window_title:
+        q = _applescript_quote(window_title)
+        target = f"""
+  set targetWindow to missing value
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        if name of w contains "{q}" then
+          set targetWindow to w
+          exit repeat
+        end if
+      end repeat
+    end try
+    if targetWindow is not missing value then exit repeat
+  end repeat
+  if targetWindow is missing value then return ""
+  set els to entire contents of targetWindow
+"""
+    else:
+        target = """
+  set frontApp to name of first process whose frontmost is true
+  tell process frontApp
+    set els to entire contents of front window
+  end tell
+"""
+    return f"""
+tell application "System Events"
+{target}
+  set resLines to {{}}
+  repeat with el in els
+    try
+      set r to role of el
+      set t to ""
+      try
+        set t to title of el
+      end try
+      set v to ""
+      try
+        set v to value of el as string
+      end try
+      set px to 0
+      set py to 0
+      set pw to 0
+      set ph to 0
+      try
+        set px to item 1 of position of el
+        set py to item 2 of position of el
+        set pw to item 1 of size of el
+        set ph to item 2 of size of el
+      end try
+      set end of resLines to r & (character id 31) & t & (character id 31) & v & (character id 31) & px & (character id 31) & py & (character id 31) & pw & (character id 31) & ph
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _ui_elements_script(window_title=None):
+    """AppleScript liet ke phan tu UI (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines` (xem _list_windows_script:
+    AppleScript khong phan biet hoa/thuong nen `outLines` == `outlines` ->
+    loi -10006). Them toa do/kich thuoc (x/y/width/height) cho moi phan tu
+    de ui_click/desktop_* click duoc theo tam phan tu.
+    """
+    if window_title:
+        q = _applescript_quote(window_title)
+        target = f"""
+  set targetWindow to missing value
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        if name of w contains "{q}" then
+          set targetWindow to w
+          exit repeat
+        end if
+      end repeat
+    end try
+    if targetWindow is not missing value then exit repeat
+  end repeat
+  if targetWindow is missing value then return ""
+  set els to entire contents of targetWindow
+"""
+    else:
+        target = """
+  set frontApp to name of first process whose frontmost is true
+  tell process frontApp
+    set els to entire contents of front window
+  end tell
+"""
+    return f"""
+tell application "System Events"
+{target}
+  set resLines to {{}}
+  repeat with el in els
+    try
+      set r to role of el
+      set t to ""
+      try
+        set t to title of el
+      end try
+      set v to ""
+      try
+        set v to value of el as string
+      end try
+      set px to 0
+      set py to 0
+      set pw to 0
+      set ph to 0
+      try
+        set px to item 1 of position of el
+        set py to item 2 of position of el
+        set pw to item 1 of size of el
+        set ph to item 2 of size of el
+      end try
+      set end of resLines to r & (character id 31) & t & (character id 31) & v & (character id 31) & px & (character id 31) & py & (character id 31) & pw & (character id 31) & ph
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _ui_elements_script(window_title=None):
+    """AppleScript liet ke phan tu UI (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines` (xem _list_windows_script:
+    AppleScript khong phan biet hoa/thuong nen `outLines` == `outlines` ->
+    loi -10006). Them toa do/kich thuoc (x/y/width/height) cho moi phan tu
+    de ui_click/desktop_* click duoc theo tam phan tu.
+    """
+    if window_title:
+        q = _applescript_quote(window_title)
+        target = f"""
+  set targetWindow to missing value
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        if name of w contains "{q}" then
+          set targetWindow to w
+          exit repeat
+        end if
+      end repeat
+    end try
+    if targetWindow is not missing value then exit repeat
+  end repeat
+  if targetWindow is missing value then return ""
+  set els to entire contents of targetWindow
+"""
+    else:
+        target = """
+  set frontApp to name of first process whose frontmost is true
+  tell process frontApp
+    set els to entire contents of front window
+  end tell
+"""
+    return f"""
+tell application "System Events"
+{target}
+  set resLines to {{}}
+  repeat with el in els
+    try
+      set r to role of el
+      set t to ""
+      try
+        set t to title of el
+      end try
+      set v to ""
+      try
+        set v to value of el as string
+      end try
+      set px to 0
+      set py to 0
+      set pw to 0
+      set ph to 0
+      try
+        set px to item 1 of position of el
+        set py to item 2 of position of el
+        set pw to item 1 of size of el
+        set ph to item 2 of size of el
+      end try
+      set end of resLines to r & (character id 31) & t & (character id 31) & v & (character id 31) & px & (character id 31) & py & (character id 31) & pw & (character id 31) & ph
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _ui_elements_script(window_title=None):
+    """AppleScript liet ke phan tu UI (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines` (xem _list_windows_script:
+    AppleScript khong phan biet hoa/thuong nen `outLines` == `outlines` ->
+    loi -10006). Them toa do/kich thuoc (x/y/width/height) cho moi phan tu
+    de ui_click/desktop_* click duoc theo tam phan tu.
+    """
+    if window_title:
+        q = _applescript_quote(window_title)
+        target = f"""
+  set targetWindow to missing value
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        if name of w contains "{q}" then
+          set targetWindow to w
+          exit repeat
+        end if
+      end repeat
+    end try
+    if targetWindow is not missing value then exit repeat
+  end repeat
+  if targetWindow is missing value then return ""
+  set els to entire contents of targetWindow
+"""
+    else:
+        target = """
+  set frontApp to name of first process whose frontmost is true
+  tell process frontApp
+    set els to entire contents of front window
+  end tell
+"""
+    return f"""
+tell application "System Events"
+{target}
+  set resLines to {{}}
+  repeat with el in els
+    try
+      set r to role of el
+      set t to ""
+      try
+        set t to title of el
+      end try
+      set v to ""
+      try
+        set v to value of el as string
+      end try
+      set px to 0
+      set py to 0
+      set pw to 0
+      set ph to 0
+      try
+        set px to item 1 of position of el
+        set py to item 2 of position of el
+        set pw to item 1 of size of el
+        set ph to item 2 of size of el
+      end try
+      set end of resLines to r & (character id 31) & t & (character id 31) & v & (character id 31) & px & (character id 31) & py & (character id 31) & pw & (character id 31) & ph
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _ui_elements_script(window_title=None):
+    """AppleScript liet ke phan tu UI (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines` (xem _list_windows_script:
+    AppleScript khong phan biet hoa/thuong nen `outLines` == `outlines` ->
+    loi -10006). Them toa do/kich thuoc (x/y/width/height) cho moi phan tu
+    de ui_click/desktop_* click duoc theo tam phan tu.
+    """
+    if window_title:
+        q = _applescript_quote(window_title)
+        target = f"""
+  set targetWindow to missing value
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        if name of w contains "{q}" then
+          set targetWindow to w
+          exit repeat
+        end if
+      end repeat
+    end try
+    if targetWindow is not missing value then exit repeat
+  end repeat
+  if targetWindow is missing value then return ""
+  set els to entire contents of targetWindow
+"""
+    else:
+        target = """
+  set frontApp to name of first process whose frontmost is true
+  tell process frontApp
+    set els to entire contents of front window
+  end tell
+"""
+    return f"""
+tell application "System Events"
+{target}
+  set resLines to {{}}
+  repeat with el in els
+    try
+      set r to role of el
+      set t to ""
+      try
+        set t to title of el
+      end try
+      set v to ""
+      try
+        set v to value of el as string
+      end try
+      set px to 0
+      set py to 0
+      set pw to 0
+      set ph to 0
+      try
+        set px to item 1 of position of el
+        set py to item 2 of position of el
+        set pw to item 1 of size of el
+        set ph to item 2 of size of el
+      end try
+      set end of resLines to r & (character id 31) & t & (character id 31) & v & (character id 31) & px & (character id 31) & py & (character id 31) & pw & (character id 31) & ph
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _ui_elements_script(window_title=None):
+    """AppleScript liet ke phan tu UI (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines` (xem _list_windows_script:
+    AppleScript khong phan biet hoa/thuong nen `outLines` == `outlines` ->
+    loi -10006). Them toa do/kich thuoc (x/y/width/height) cho moi phan tu
+    de ui_click/desktop_* click duoc theo tam phan tu.
+    """
+    if window_title:
+        q = _applescript_quote(window_title)
+        target = f"""
+  set targetWindow to missing value
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        if name of w contains "{q}" then
+          set targetWindow to w
+          exit repeat
+        end if
+      end repeat
+    end try
+    if targetWindow is not missing value then exit repeat
+  end repeat
+  if targetWindow is missing value then return ""
+  set els to entire contents of targetWindow
+"""
+    else:
+        target = """
+  set frontApp to name of first process whose frontmost is true
+  tell process frontApp
+    set els to entire contents of front window
+  end tell
+"""
+    return f"""
+tell application "System Events"
+{target}
+  set resLines to {{}}
+  repeat with el in els
+    try
+      set r to role of el
+      set t to ""
+      try
+        set t to title of el
+      end try
+      set v to ""
+      try
+        set v to value of el as string
+      end try
+      set px to 0
+      set py to 0
+      set pw to 0
+      set ph to 0
+      try
+        set px to item 1 of position of el
+        set py to item 2 of position of el
+        set pw to item 1 of size of el
+        set ph to item 2 of size of el
+      end try
+      set end of resLines to r & (character id 31) & t & (character id 31) & v & (character id 31) & px & (character id 31) & py & (character id 31) & pw & (character id 31) & ph
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _ui_elements_script(window_title=None):
+    """AppleScript liet ke phan tu UI (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines` (xem _list_windows_script:
+    AppleScript khong phan biet hoa/thuong nen `outLines` == `outlines` ->
+    loi -10006). Them toa do/kich thuoc (x/y/width/height) cho moi phan tu
+    de ui_click/desktop_* click duoc theo tam phan tu.
+    """
+    if window_title:
+        q = _applescript_quote(window_title)
+        target = f"""
+  set targetWindow to missing value
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        if name of w contains "{q}" then
+          set targetWindow to w
+          exit repeat
+        end if
+      end repeat
+    end try
+    if targetWindow is not missing value then exit repeat
+  end repeat
+  if targetWindow is missing value then return ""
+  set els to entire contents of targetWindow
+"""
+    else:
+        target = """
+  set frontApp to name of first process whose frontmost is true
+  tell process frontApp
+    set els to entire contents of front window
+  end tell
+"""
+    return f"""
+tell application "System Events"
+{target}
+  set resLines to {{}}
+  repeat with el in els
+    try
+      set r to role of el
+      set t to ""
+      try
+        set t to title of el
+      end try
+      set v to ""
+      try
+        set v to value of el as string
+      end try
+      set px to 0
+      set py to 0
+      set pw to 0
+      set ph to 0
+      try
+        set px to item 1 of position of el
+        set py to item 2 of position of el
+        set pw to item 1 of size of el
+        set ph to item 2 of size of el
+      end try
+      set end of resLines to r & (character id 31) & t & (character id 31) & v & (character id 31) & px & (character id 31) & py & (character id 31) & pw & (character id 31) & ph
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _ui_elements_script(window_title=None):
+    """AppleScript liet ke phan tu UI (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines` (xem _list_windows_script:
+    AppleScript khong phan biet hoa/thuong nen `outLines` == `outlines` ->
+    loi -10006). Them toa do/kich thuoc (x/y/width/height) cho moi phan tu
+    de ui_click/desktop_* click duoc theo tam phan tu.
+    """
+    if window_title:
+        q = _applescript_quote(window_title)
+        target = f"""
+  set targetWindow to missing value
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        if name of w contains "{q}" then
+          set targetWindow to w
+          exit repeat
+        end if
+      end repeat
+    end try
+    if targetWindow is not missing value then exit repeat
+  end repeat
+  if targetWindow is missing value then return ""
+  set els to entire contents of targetWindow
+"""
+    else:
+        target = """
+  set frontApp to name of first process whose frontmost is true
+  tell process frontApp
+    set els to entire contents of front window
+  end tell
+"""
+    return f"""
+tell application "System Events"
+{target}
+  set resLines to {{}}
+  repeat with el in els
+    try
+      set r to role of el
+      set t to ""
+      try
+        set t to title of el
+      end try
+      set v to ""
+      try
+        set v to value of el as string
+      end try
+      set px to 0
+      set py to 0
+      set pw to 0
+      set ph to 0
+      try
+        set px to item 1 of position of el
+        set py to item 2 of position of el
+        set pw to item 1 of size of el
+        set ph to item 2 of size of el
+      end try
+      set end of resLines to r & (character id 31) & t & (character id 31) & v & (character id 31) & px & (character id 31) & py & (character id 31) & pw & (character id 31) & ph
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+
+def _ui_elements_script(window_title=None):
+    """AppleScript liet ke phan tu UI (thuan, de test).
+
+    2.2.3: doi ten bien `outLines` -> `resLines` (xem _list_windows_script:
+    AppleScript khong phan biet hoa/thuong nen `outLines` == `outlines` ->
+    loi -10006). Them toa do/kich thuoc (x/y/width/height) cho moi phan tu
+    de ui_click/desktop_* click duoc theo tam phan tu.
+    """
+    if window_title:
+        q = _applescript_quote(window_title)
+        target = f"""
+  set targetWindow to missing value
+  repeat with p in (every process whose background only is false)
+    try
+      repeat with w in (every window of p)
+        if name of w contains "{q}" then
+          set targetWindow to w
+          exit repeat
+        end if
+      end repeat
+    end try
+    if targetWindow is not missing value then exit repeat
+  end repeat
+  if targetWindow is missing value then return ""
+  set els to entire contents of targetWindow
+"""
+    else:
+        target = """
+  set frontApp to name of first process whose frontmost is true
+  tell process frontApp
+    set els to entire contents of front window
+  end tell
+"""
+    return f"""
+tell application "System Events"
+{target}
+  set resLines to {{}}
+  repeat with el in els
+    try
+      set r to role of el
+      set t to ""
+      try
+        set t to title of el
+      end try
+      set v to ""
+      try
+        set v to value of el as string
+      end try
+      set px to 0
+      set py to 0
+      set pw to 0
+      set ph to 0
+      try
+        set px to item 1 of position of el
+        set py to item 2 of position of el
+        set pw to item 1 of size of el
+        set ph to item 2 of size of el
+      end try
+      set end of resLines to r & (character id 31) & t & (character id 31) & v & (character id 31) & px & (character id 31) & py & (character id 31) & pw & (character id 31) & ph
+    end try
+  end repeat
+  set AppleScript's text item delimiters to linefeed
+  return resLines as string
+end tell
+"""
+
+
+def _ui_elements(window_title=None, timeout=30):
+    """Liet ke phan tu UI cua cua so dang focus (hoac cua so co ten
+    window_title) qua System Events. Tra list dict {role, title, value,
+    x, y, width, height}. Best-effort: app khong ho tro Accessibility
+    thi tra list rong.
+    """
+    out = _osascript(_ui_elements_script(window_title), timeout=timeout)
     items = []
     for line in out.splitlines():
         parts = line.split("\x1f")
-        if len(parts) != 3:
-            continue
-        items.append({"role": parts[0], "title": parts[1], "value": parts[2]})
+        if len(parts) == 7:
+            try:
+                x, y, w, h = (int(float(v)) for v in parts[3:7])
+            except ValueError:
+                x, y, w, h = 0, 0, 0, 0
+            items.append({"role": parts[0], "title": parts[1],
+                          "value": parts[2], "x": x, "y": y,
+                          "width": w, "height": h})
+        elif len(parts) == 3:
+            items.append({"role": parts[0], "title": parts[1],
+                          "value": parts[2], "x": 0, "y": 0,
+                          "width": 0, "height": 0})
     return items
+
 
 
 def ui_tree(config, window_title: str = None, max_depth: int = 3, max_items: int = 120):
@@ -1638,32 +2685,389 @@ def ui_find(config, name: str, control_type: str = None, window_title: str = Non
     return {"items": items, "count": len(items)}
 
 
+
+def _ui_find_one(config, name, control_type=None, window_title=None):
+    """Tim phan tu UI dau tien khop ten (nhu ui_find); khong thay thi bao loi."""
+    res = ui_find(config, name, control_type=control_type,
+                  window_title=window_title, max_items=1)
+    items = res.get("items", [])
+    if not items:
+        raise MangoError("ELEMENT_NOT_FOUND",
+                         f"Khong tim thay phan tu UI ten '{name}'.",
+                         retryable=True)
+    return items[0]
+
+
+def _ui_click_element(config, el):
+    """Click tam phan tu (can toa do/kich thuoc, xem _ui_elements)."""
+    try:
+        x = int(el.get("x", 0) or 0)
+        y = int(el.get("y", 0) or 0)
+        w = int(el.get("width", 0) or 0)
+        h = int(el.get("height", 0) or 0)
+    except (TypeError, ValueError):
+        raise MangoError("ELEMENT_NO_POSITION",
+                         "Phan tu khong co toa do de click.", retryable=False)
+    if w <= 0 or h <= 0:
+        raise MangoError(
+            "ELEMENT_NO_POSITION",
+            f"Phan tu '{el.get('title', '')}' khong co kich thuoc "
+            "(ung dung khong cho biet vi tri qua Accessibility).",
+            retryable=False)
+    mouse_click(config, x + w // 2, y + h // 2, "left", 1)
+    return {"x": x + w // 2, "y": y + h // 2}
+
+
+
+def _ui_find_one(config, name, control_type=None, window_title=None):
+    """Tim phan tu UI dau tien khop ten (nhu ui_find); khong thay thi bao loi."""
+    res = ui_find(config, name, control_type=control_type,
+                  window_title=window_title, max_items=1)
+    items = res.get("items", [])
+    if not items:
+        raise MangoError("ELEMENT_NOT_FOUND",
+                         f"Khong tim thay phan tu UI ten '{name}'.",
+                         retryable=True)
+    return items[0]
+
+
+def _ui_click_element(config, el):
+    """Click tam phan tu (can toa do/kich thuoc, xem _ui_elements)."""
+    try:
+        x = int(el.get("x", 0) or 0)
+        y = int(el.get("y", 0) or 0)
+        w = int(el.get("width", 0) or 0)
+        h = int(el.get("height", 0) or 0)
+    except (TypeError, ValueError):
+        raise MangoError("ELEMENT_NO_POSITION",
+                         "Phan tu khong co toa do de click.", retryable=False)
+    if w <= 0 or h <= 0:
+        raise MangoError(
+            "ELEMENT_NO_POSITION",
+            f"Phan tu '{el.get('title', '')}' khong co kich thuoc "
+            "(ung dung khong cho biet vi tri qua Accessibility).",
+            retryable=False)
+    mouse_click(config, x + w // 2, y + h // 2, "left", 1)
+    return {"x": x + w // 2, "y": y + h // 2}
+
+
+
+def _ui_find_one(config, name, control_type=None, window_title=None):
+    """Tim phan tu UI dau tien khop ten (nhu ui_find); khong thay thi bao loi."""
+    res = ui_find(config, name, control_type=control_type,
+                  window_title=window_title, max_items=1)
+    items = res.get("items", [])
+    if not items:
+        raise MangoError("ELEMENT_NOT_FOUND",
+                         f"Khong tim thay phan tu UI ten '{name}'.",
+                         retryable=True)
+    return items[0]
+
+
+def _ui_click_element(config, el):
+    """Click tam phan tu (can toa do/kich thuoc, xem _ui_elements)."""
+    try:
+        x = int(el.get("x", 0) or 0)
+        y = int(el.get("y", 0) or 0)
+        w = int(el.get("width", 0) or 0)
+        h = int(el.get("height", 0) or 0)
+    except (TypeError, ValueError):
+        raise MangoError("ELEMENT_NO_POSITION",
+                         "Phan tu khong co toa do de click.", retryable=False)
+    if w <= 0 or h <= 0:
+        raise MangoError(
+            "ELEMENT_NO_POSITION",
+            f"Phan tu '{el.get('title', '')}' khong co kich thuoc "
+            "(ung dung khong cho biet vi tri qua Accessibility).",
+            retryable=False)
+    mouse_click(config, x + w // 2, y + h // 2, "left", 1)
+    return {"x": x + w // 2, "y": y + h // 2}
+
+
+
+def _ui_find_one(config, name, control_type=None, window_title=None):
+    """Tim phan tu UI dau tien khop ten (nhu ui_find); khong thay thi bao loi."""
+    res = ui_find(config, name, control_type=control_type,
+                  window_title=window_title, max_items=1)
+    items = res.get("items", [])
+    if not items:
+        raise MangoError("ELEMENT_NOT_FOUND",
+                         f"Khong tim thay phan tu UI ten '{name}'.",
+                         retryable=True)
+    return items[0]
+
+
+def _ui_click_element(config, el):
+    """Click tam phan tu (can toa do/kich thuoc, xem _ui_elements)."""
+    try:
+        x = int(el.get("x", 0) or 0)
+        y = int(el.get("y", 0) or 0)
+        w = int(el.get("width", 0) or 0)
+        h = int(el.get("height", 0) or 0)
+    except (TypeError, ValueError):
+        raise MangoError("ELEMENT_NO_POSITION",
+                         "Phan tu khong co toa do de click.", retryable=False)
+    if w <= 0 or h <= 0:
+        raise MangoError(
+            "ELEMENT_NO_POSITION",
+            f"Phan tu '{el.get('title', '')}' khong co kich thuoc "
+            "(ung dung khong cho biet vi tri qua Accessibility).",
+            retryable=False)
+    mouse_click(config, x + w // 2, y + h // 2, "left", 1)
+    return {"x": x + w // 2, "y": y + h // 2}
+
+
+
+def _ui_find_one(config, name, control_type=None, window_title=None):
+    """Tim phan tu UI dau tien khop ten (nhu ui_find); khong thay thi bao loi."""
+    res = ui_find(config, name, control_type=control_type,
+                  window_title=window_title, max_items=1)
+    items = res.get("items", [])
+    if not items:
+        raise MangoError("ELEMENT_NOT_FOUND",
+                         f"Khong tim thay phan tu UI ten '{name}'.",
+                         retryable=True)
+    return items[0]
+
+
+def _ui_click_element(config, el):
+    """Click tam phan tu (can toa do/kich thuoc, xem _ui_elements)."""
+    try:
+        x = int(el.get("x", 0) or 0)
+        y = int(el.get("y", 0) or 0)
+        w = int(el.get("width", 0) or 0)
+        h = int(el.get("height", 0) or 0)
+    except (TypeError, ValueError):
+        raise MangoError("ELEMENT_NO_POSITION",
+                         "Phan tu khong co toa do de click.", retryable=False)
+    if w <= 0 or h <= 0:
+        raise MangoError(
+            "ELEMENT_NO_POSITION",
+            f"Phan tu '{el.get('title', '')}' khong co kich thuoc "
+            "(ung dung khong cho biet vi tri qua Accessibility).",
+            retryable=False)
+    mouse_click(config, x + w // 2, y + h // 2, "left", 1)
+    return {"x": x + w // 2, "y": y + h // 2}
+
+
+
+def _ui_find_one(config, name, control_type=None, window_title=None):
+    """Tim phan tu UI dau tien khop ten (nhu ui_find); khong thay thi bao loi."""
+    res = ui_find(config, name, control_type=control_type,
+                  window_title=window_title, max_items=1)
+    items = res.get("items", [])
+    if not items:
+        raise MangoError("ELEMENT_NOT_FOUND",
+                         f"Khong tim thay phan tu UI ten '{name}'.",
+                         retryable=True)
+    return items[0]
+
+
+def _ui_click_element(config, el):
+    """Click tam phan tu (can toa do/kich thuoc, xem _ui_elements)."""
+    try:
+        x = int(el.get("x", 0) or 0)
+        y = int(el.get("y", 0) or 0)
+        w = int(el.get("width", 0) or 0)
+        h = int(el.get("height", 0) or 0)
+    except (TypeError, ValueError):
+        raise MangoError("ELEMENT_NO_POSITION",
+                         "Phan tu khong co toa do de click.", retryable=False)
+    if w <= 0 or h <= 0:
+        raise MangoError(
+            "ELEMENT_NO_POSITION",
+            f"Phan tu '{el.get('title', '')}' khong co kich thuoc "
+            "(ung dung khong cho biet vi tri qua Accessibility).",
+            retryable=False)
+    mouse_click(config, x + w // 2, y + h // 2, "left", 1)
+    return {"x": x + w // 2, "y": y + h // 2}
+
+
+
+def _ui_find_one(config, name, control_type=None, window_title=None):
+    """Tim phan tu UI dau tien khop ten (nhu ui_find); khong thay thi bao loi."""
+    res = ui_find(config, name, control_type=control_type,
+                  window_title=window_title, max_items=1)
+    items = res.get("items", [])
+    if not items:
+        raise MangoError("ELEMENT_NOT_FOUND",
+                         f"Khong tim thay phan tu UI ten '{name}'.",
+                         retryable=True)
+    return items[0]
+
+
+def _ui_click_element(config, el):
+    """Click tam phan tu (can toa do/kich thuoc, xem _ui_elements)."""
+    try:
+        x = int(el.get("x", 0) or 0)
+        y = int(el.get("y", 0) or 0)
+        w = int(el.get("width", 0) or 0)
+        h = int(el.get("height", 0) or 0)
+    except (TypeError, ValueError):
+        raise MangoError("ELEMENT_NO_POSITION",
+                         "Phan tu khong co toa do de click.", retryable=False)
+    if w <= 0 or h <= 0:
+        raise MangoError(
+            "ELEMENT_NO_POSITION",
+            f"Phan tu '{el.get('title', '')}' khong co kich thuoc "
+            "(ung dung khong cho biet vi tri qua Accessibility).",
+            retryable=False)
+    mouse_click(config, x + w // 2, y + h // 2, "left", 1)
+    return {"x": x + w // 2, "y": y + h // 2}
+
+
+
+def _ui_find_one(config, name, control_type=None, window_title=None):
+    """Tim phan tu UI dau tien khop ten (nhu ui_find); khong thay thi bao loi."""
+    res = ui_find(config, name, control_type=control_type,
+                  window_title=window_title, max_items=1)
+    items = res.get("items", [])
+    if not items:
+        raise MangoError("ELEMENT_NOT_FOUND",
+                         f"Khong tim thay phan tu UI ten '{name}'.",
+                         retryable=True)
+    return items[0]
+
+
+def _ui_click_element(config, el):
+    """Click tam phan tu (can toa do/kich thuoc, xem _ui_elements)."""
+    try:
+        x = int(el.get("x", 0) or 0)
+        y = int(el.get("y", 0) or 0)
+        w = int(el.get("width", 0) or 0)
+        h = int(el.get("height", 0) or 0)
+    except (TypeError, ValueError):
+        raise MangoError("ELEMENT_NO_POSITION",
+                         "Phan tu khong co toa do de click.", retryable=False)
+    if w <= 0 or h <= 0:
+        raise MangoError(
+            "ELEMENT_NO_POSITION",
+            f"Phan tu '{el.get('title', '')}' khong co kich thuoc "
+            "(ung dung khong cho biet vi tri qua Accessibility).",
+            retryable=False)
+    mouse_click(config, x + w // 2, y + h // 2, "left", 1)
+    return {"x": x + w // 2, "y": y + h // 2}
+
+
+
+def _ui_find_one(config, name, control_type=None, window_title=None):
+    """Tim phan tu UI dau tien khop ten (nhu ui_find); khong thay thi bao loi."""
+    res = ui_find(config, name, control_type=control_type,
+                  window_title=window_title, max_items=1)
+    items = res.get("items", [])
+    if not items:
+        raise MangoError("ELEMENT_NOT_FOUND",
+                         f"Khong tim thay phan tu UI ten '{name}'.",
+                         retryable=True)
+    return items[0]
+
+
+def _ui_click_element(config, el):
+    """Click tam phan tu (can toa do/kich thuoc, xem _ui_elements)."""
+    try:
+        x = int(el.get("x", 0) or 0)
+        y = int(el.get("y", 0) or 0)
+        w = int(el.get("width", 0) or 0)
+        h = int(el.get("height", 0) or 0)
+    except (TypeError, ValueError):
+        raise MangoError("ELEMENT_NO_POSITION",
+                         "Phan tu khong co toa do de click.", retryable=False)
+    if w <= 0 or h <= 0:
+        raise MangoError(
+            "ELEMENT_NO_POSITION",
+            f"Phan tu '{el.get('title', '')}' khong co kich thuoc "
+            "(ung dung khong cho biet vi tri qua Accessibility).",
+            retryable=False)
+    mouse_click(config, x + w // 2, y + h // 2, "left", 1)
+    return {"x": x + w // 2, "y": y + h // 2}
+
+
+
+def _ui_find_one(config, name, control_type=None, window_title=None):
+    """Tim phan tu UI dau tien khop ten (nhu ui_find); khong thay thi bao loi."""
+    res = ui_find(config, name, control_type=control_type,
+                  window_title=window_title, max_items=1)
+    items = res.get("items", [])
+    if not items:
+        raise MangoError("ELEMENT_NOT_FOUND",
+                         f"Khong tim thay phan tu UI ten '{name}'.",
+                         retryable=True)
+    return items[0]
+
+
+def _ui_click_element(config, el):
+    """Click tam phan tu (can toa do/kich thuoc, xem _ui_elements)."""
+    try:
+        x = int(el.get("x", 0) or 0)
+        y = int(el.get("y", 0) or 0)
+        w = int(el.get("width", 0) or 0)
+        h = int(el.get("height", 0) or 0)
+    except (TypeError, ValueError):
+        raise MangoError("ELEMENT_NO_POSITION",
+                         "Phan tu khong co toa do de click.", retryable=False)
+    if w <= 0 or h <= 0:
+        raise MangoError(
+            "ELEMENT_NO_POSITION",
+            f"Phan tu '{el.get('title', '')}' khong co kich thuoc "
+            "(ung dung khong cho biet vi tri qua Accessibility).",
+            retryable=False)
+    mouse_click(config, x + w // 2, y + h // 2, "left", 1)
+    return {"x": x + w // 2, "y": y + h // 2}
+
+
 def ui_click(config, name: str, control_type: str = None, window_title: str = None):
-    raise platform_unsupported(
-        "Click phan tu UI theo ten chua ho tro tren macOS",
-        "AppleScript khong click duoc theo tham chieu phan tu; dung "
-        "ui_find de lay vi tri roi mouse_click theo toa do, hoac dung "
-        "keyboard_hotkey de dieu khien.")
+    """Click phan tu UI theo ten (2.2.3: that, qua Accessibility + mouse_click).
+
+    Tim phan tu bang ui_find roi click tam cua no. Can quyen Accessibility
+    cho Python (xem README-macOS.md); app khong ho tro Accessibility thi
+    phan tu khong co toa do -> bao ELEMENT_NO_POSITION.
+    """
+    require(config, "input")
+    el = _ui_find_one(config, name, control_type, window_title)
+    pos = _ui_click_element(config, el)
+    return {"ok": True, "name": name, "element": el, **pos}
 
 
 def ui_set_text(config, name: str, text: str, control_type: str = None,
                 window_title: str = None):
-    raise platform_unsupported(
-        "Nhap chu vao phan tu UI theo ten chua ho tro tren macOS",
-        "Dung ui_find + mouse_click vao o nhap roi keyboard_type.")
+    """Nhap chu vao phan tu UI theo ten (2.2.3: click, chon het, roi go)."""
+    require(config, "input")
+    el = _ui_find_one(config, name, control_type, window_title)
+    pos = _ui_click_element(config, el)
+    keyboard_hotkey(config, ["command", "a"])
+    keyboard_type(config, text)
+    return {"ok": True, "name": name, "element": el, **pos}
 
 
 def ui_get_text(config, name: str, control_type: str = None, window_title: str = None):
-    raise platform_unsupported(
-        "Doc chu phan tu UI theo ten chua ho tro tren macOS",
-        "Dung ui_find (tra ca title + value cua phan tu khop).")
+    """Doc chu (title/value) cua phan tu UI theo ten (2.2.3: that)."""
+    require(config, "input")
+    el = _ui_find_one(config, name, control_type, window_title)
+    return {"ok": True, "name": name, "title": el.get("title", ""),
+            "value": el.get("value", ""), "role": el.get("role", ""),
+            "element": el}
 
 
 def find_controls(config, window_title: str, text_contains: str = None,
                   max_items: int = 50):
-    raise platform_unsupported(
-        "find_controls (Win32 handle) chi co tren Windows",
-        "Tren macOS dung ui_find (tra role/title/value cua phan tu khop).")
+    """Liet ke phan tu UI cua cua so (2.2.3).
+
+    Khac ban Windows: macOS khong co Win32 handle nen tra mo ta phan tu
+    {role, title, value, x, y, width, height} thay vi handle; dung
+    ui_click / ui_find + mouse_click de thao tac thay cho click_control.
+    """
+    require(config, "input")
+    needle = (text_contains or "").strip().lower()
+    out = []
+    for el in _ui_elements(window_title):
+        if needle and needle not in (
+                (el.get("title", "") or "") + " " +
+                (el.get("value", "") or "")).lower():
+            continue
+        out.append(el)
+        if len(out) >= max_items:
+            break
+    return {"controls": out, "count": len(out), "window_title": window_title}
 
 
 def click_control(config, handle: int):
@@ -1893,26 +3297,16 @@ def delete_workflow(config, name: str):
     return {"ok": True, "name": name}
 
 
-# ---------- desktop_* : agent-desktop.exe chi co tren Windows ----------
+# ---------- 
+# ---------- desktop_* : that tren macOS (2.2.3, xem desktop_mac.py) ----------
+# Cac ham desktop_* o module rieng de core.py khoi phinh to; import vao
+# day de chung co mat trong namespace core (DirectEngine lay bang dir()).
+from .desktop_mac import (  # noqa: F401  (exported as core tools)
+    desktop_status, desktop_snapshot, desktop_find, desktop_get,
+    desktop_click, desktop_double_click, desktop_right_click,
+    desktop_type, desktop_set_value, desktop_clear, desktop_select,
+    desktop_toggle, desktop_scroll, desktop_press, desktop_launch,
+    desktop_list_apps, desktop_list_windows, desktop_focus_window,
+    desktop_wait, desktop_clipboard_get, desktop_clipboard_set,
+)
 
-def _desktop_stub(name):
-    def _fn(config, *args, **kwargs):
-        raise platform_unsupported(
-            f"tool {name} can agent-desktop.exe (chi co tren Windows)",
-            "Tren macOS dung tool tuong duong khong co tien to desktop_ "
-            "(vd desktop_click -> mouse_click, desktop_list_windows -> "
-            "list_windows, desktop_snapshot -> screenshot).")
-    _fn.__name__ = name
-    return _fn
-
-
-for _name in ("desktop_status", "desktop_snapshot", "desktop_find",
-              "desktop_get", "desktop_click", "desktop_double_click",
-              "desktop_right_click", "desktop_type", "desktop_set_value",
-              "desktop_clear", "desktop_select", "desktop_toggle",
-              "desktop_scroll", "desktop_press", "desktop_launch",
-              "desktop_list_apps", "desktop_list_windows",
-              "desktop_focus_window", "desktop_wait",
-              "desktop_clipboard_get", "desktop_clipboard_set"):
-    globals()[_name] = _desktop_stub(_name)
-del _name, _desktop_stub

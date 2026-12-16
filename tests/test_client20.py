@@ -44,15 +44,15 @@ class TestDirectEngine(unittest.TestCase):
         self.eng = DirectEngine(self.cfg)
 
     def test_dispatch_covers_all_100_server_tools(self):
-        """DirectEngine phai goi du tool cua Server (99 — tunnel_info
-        da go cung Shell Tunnel tu 2.2.1)."""
+        """DirectEngine phai goi du tool cua Server (100 — tunnel_info
+        quay lai nhom read khi port tu live 1.2.3, engine van co tool nay)."""
         from mangoserver.toolgroups import TOOL_GROUPS
         table = build_dispatch_table()
         all_tools = []
         for tools in TOOL_GROUPS.values():
             all_tools.extend(tools)
-        self.assertEqual(len(all_tools), 99)
-        self.assertNotIn("tunnel_info", all_tools)
+        self.assertEqual(len(all_tools), 100)
+        self.assertIn("tunnel_info", all_tools)
         missing = [t for t in all_tools if t not in table]
         self.assertEqual(missing, [], f"Thieu tool: {missing}")
 

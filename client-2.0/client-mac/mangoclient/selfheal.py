@@ -1,4 +1,4 @@
-"""Tu sua loi (self-healing) cho Mango Client macOS 2.2.2.
+"""Tu sua loi (self-healing) cho Mango Client macOS 2.2.4.
 
 Port tu co che tu sua loi cua client Windows trong MangoMCP 0.15.0
 (xem mangoclient/selfheal.py ben Windows): client tu phat hien mat

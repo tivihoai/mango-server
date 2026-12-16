@@ -1,0 +1,18 @@
+{
+ "server/mangoserver/oauth.py": "63898a8d298a7bcb2ed62f7f18e11d20da98d3f43c6149820f2c28d18439f9cf",
+ "server/mangoserver/app.py": "2fe69661e05f959230e7b06cc5b6323ab6b4d4cc2029187bb123cf5b49157913",
+ "server/mangoserver/mcp_endpoint.py": "03e29062e90390a8c2c201cbbc9bd28363d96a702280f12da6cf07e33c9a593c",
+ "server/mangoserver/dashboard.py": "8b2f68dc32bd7ecd18e0094391f2a42b5de1a6e5b1caeca54d85eeb64db01c97",
+ "server/mangoserver/__init__.py": "3d4088cef62f574500411cbce5a916dfb53db16230362b58a8972efbbd0c470f",
+ "tests/test_oauth.py": "34705d162e28f4d4cdf6d6e4d5e4baf3a13e9f8587496b90b2058ca8e26d7307",
+ "tests/test_http.py": "1fd24e6e85ab9a894cb904f968a0a3c13d11acd777f773e1a852691dad2ef8f7",
+ "tests/test_config.py": "0afd0b64b7d6df9c13467c40c3af4855c811c5f832c8a4e8d13815de14039046",
+ "tests/test_mcp_compat.py": "c26b447b3a81bee698c2287ca6c9db254377b441ec9bc452b0e6ba9c4e0c7e3f",
+ "server-setup/build_server_setup.ps1": "dce81539ab0dea09aed1d85aa18eb8530a1cf73e265d1dba8856b2a3c43bc65c",
+ "requirements-server.txt": "20ce48da63c98520fddb8fdcecc7fc62441548b4c4317d1e96c654fb053b317e",
+ "README.md": "440bb6967e372b6784e2e4722d62f65ad7406ab7eb66a3ffe58693e9c8a4e8f2",
+ "docs/CONNECT-AGENTS.md": "38e8175e7ba03c1ad8f519dbecd97f85a9a7bbae3379218a2af1c4a433b1dc27",
+ "BUILD.md": "991d7c2a2d10998fd31b84376a7adcca3272e9095f0e23f63776e79b94a891f7",
+ "INSTALL.md": "20498c875331dfdb0804d26040279fd527d364110f0c7e04cf4c18d4ef6add35",
+ "CHANGELOG.md": "13229571e187e2c77e6f51b1a20fe941581481a2371a1c4a4ae990183825702f"
+}

@@ -69,13 +69,31 @@ def cmd_enroll_token(args) -> int:
 def cmd_start(args) -> int:
     import uvicorn
     from mangoserver.app import build_app
+    from mangoserver.store import CorruptStoreError
 
     auth = _auth_store(args.data_dir)
     if not auth.admin_password_set():
         print("CHUA DAT MAT KHAU QUAN TRI. Chay lenh init truoc:")
         print("  python run_server.py init --data-dir", args.data_dir)
         return 1
-    app = build_app(args.data_dir, VERSION, host=args.host, port=args.port)
+    try:
+        app = build_app(args.data_dir, VERSION, host=args.host, port=args.port)
+    except CorruptStoreError as exc:
+        print(f"LOI KHOI DONG: {exc}")
+        print("Server tu choi khoi dong de tranh mat du lieu.")
+        return 1
+    # 1.3.0 (P0): log rõ data_dir (tuyệt đối) + số máy đã load, để vụ
+    # mất registry như 04-12 lộ ra ngay lúc khởi động (cả trên console
+    # lẫn server.log qua start_server.bat) và trên tab Quản lý Server.
+    machines = app.state.registry.list_public()
+    online = sum(1 for m in machines if m.get("online"))
+    print(f"Data dir : {args.data_dir}")
+    print(f"May da load: {len(machines)} (online: {online}, "
+          f"cho duyet: {sum(1 for m in machines if m.get('status') == 'pending')})")
+    if not machines:
+        print("CANH BAO: registry rong (0 may). Neu truoc day da co may, "
+              "kiem tra data_dir co dung khong; ban sao luu moi nhat nam "
+              f"trong {args.data_dir}/backup/.")
     print(f"Mango Server {VERSION} — dang chay tai http://{args.host}:{args.port}")
     print("  MCP endpoint : POST /mcp")
     print("  WebSocket    : /ws")
@@ -107,6 +125,11 @@ def main() -> int:
     p_run.add_argument("--port", type=int, default=8443)
     p_run.set_defaults(func=cmd_start)
     args = parser.parse_args()
+    # 1.3.0 (P0): resolve --data-dir về tuyệt đối ngay lúc khởi động —
+    # đường dẫn tương đối phụ thuộc thư mục làm việc lúc chạy, từng là
+    # ứng cử viên gây mất registry (server lặng lẽ tạo data mới trống).
+    if hasattr(args, "data_dir"):
+        args.data_dir = str(Path(args.data_dir).expanduser().resolve())
     return args.func(args)
 
 

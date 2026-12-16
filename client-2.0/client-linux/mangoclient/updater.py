@@ -1,4 +1,4 @@
-"""Tu ap dung goi nang cap client tren Linux (2.2.2).
+"""Tu ap dung goi nang cap client tren Linux (2.2.3).
 
 Cung nguyen tac nhu ban Windows/macOS (mangoclient/updater.py): tien
 trinh client hien tai KHONG tu ghi de code cua chinh no. No chi:

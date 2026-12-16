@@ -1,9 +1,14 @@
 """Registry máy của Mango Server 1.0.
 
 Mỗi máy 1 bản ghi trong registry.json:
-  {"machine_id", "name", "version", "status", "secret_sha256",
+  {"machine_id", "name", "reg_no", "version", "status", "secret_sha256",
    "created_at", "last_heartbeat", "last_ip", "agent_connected",
    "approved_by", "approved_at"}
+
+"reg_no" là số thứ tự đăng ký, ổn định vĩnh viễn (port từ live 1.2.3):
+gán lúc enroll theo thứ tự đăng ký (1, 2, 3...), không bao giờ tái dùng
+số của máy đã xóa, đổi tên máy không đổi số. Dashboard hiện số này ở
+cột # để gọi máy theo số (vd "máy 7" = PC1).
 
 Trạng thái (status):
 - "pending"  : mới enroll, CHỜ SẾP DUYỆT (mặc định theo thiết kế).
@@ -36,18 +41,68 @@ class Registry:
     def _machines(self):
         return self.store.data.setdefault("machines", {})
 
-    def enroll(self, name: str, version: str, secret: str, machine_id: str):
-        """Ghi máy mới vào registry ở trạng thái pending. Trả bản ghi."""
+    def _next_reg_no(self) -> int:
+        """Số thứ tự đăng ký tiếp theo: max reg_no hiện có + 1.
+        Không tái dùng số của máy đã xóa — số này ổn định vĩnh viễn.
+        Dùng mốc cao nhất đã cấp (reg_no_seq, lưu bền trong store) để
+        số không bị tái dùng khi máy mang số lớn nhất bị xóa. Mốc này
+        được ghi đĩa cùng lần save() của hàm gọi (enroll/ensure_reg_nos)."""
+        try:
+            best = int(self.store.data.get("reg_no_seq") or 0)
+        except (TypeError, ValueError):
+            best = 0
+        for rec in self._machines().values():
+            try:
+                n = int(rec.get("reg_no") or 0)
+            except (TypeError, ValueError):
+                n = 0
+            if n > best:
+                best = n
+        nxt = best + 1
+        self.store.data["reg_no_seq"] = nxt
+        return nxt
+
+    def ensure_reg_nos(self) -> int:
+        """Gán số thứ tự đăng ký cho các máy cũ chưa có reg_no.
+
+        Xếp theo (created_at, machine_id) — đúng thứ tự đăng ký ban đầu —
+        tiếp nối từ số lớn nhất đã có. Chỉ lưu file khi có thay đổi.
+        Trả số máy vừa được gán."""
+        def _valid(n):
+            return isinstance(n, int) and not isinstance(n, bool) and n > 0
+
+        missing = [rec for rec in self._machines().values()
+                   if not _valid(rec.get("reg_no"))]
+        if not missing:
+            return 0
+        nxt = self._next_reg_no()
+        for rec in sorted(
+                missing,
+                key=lambda r: (int(r.get("created_at") or 0),
+                               str(r.get("machine_id") or ""))):
+            rec["reg_no"] = nxt
+            nxt += 1
+        self.store.save()
+        return len(missing)
+
+    def enroll(self, name: str, version: str, secret: str, machine_id: str,
+               last_ip: str = ""):
+        """Ghi máy mới vào registry ở trạng thái pending. Trả bản ghi.
+
+        `last_ip` là IP máy lúc enroll (1.3.2, enroll không cần mã):
+        dashboard hiện IP này cạnh máy pending để quản trị viên đối
+        chiếu trước khi duyệt, kể cả khi máy chưa gửi heartbeat."""
         now = _now()
         rec = {
             "machine_id": machine_id,
             "name": (name or machine_id).strip() or machine_id,
+            "reg_no": self._next_reg_no(),
             "version": version or "",
             "status": "pending",
             "secret_sha256": sha256(secret),
             "created_at": now,
             "last_heartbeat": 0,
-            "last_ip": "",
+            "last_ip": str(last_ip or ""),
             "agent_connected": False,
             "approved_by": None,
             "approved_at": 0,
@@ -259,6 +314,28 @@ class Registry:
         self.store.save()
         return True
 
+    def restore(self, machines: dict) -> int:
+        """Thay toàn bộ registry bằng dict machines (đã validate ở ngoài,
+        xem server_ops.validate_registry_data). Ghi đĩa ngay.
+        Trả số máy đã khôi phục."""
+        self.store.data["machines"] = dict(machines)
+        # Giữ mốc reg_no_seq không thấp hơn số lớn nhất trong dữ liệu
+        # khôi phục, để số đăng ký không bị tái dùng sau restore.
+        try:
+            best = int(self.store.data.get("reg_no_seq") or 0)
+        except (TypeError, ValueError):
+            best = 0
+        for rec in machines.values():
+            try:
+                n = int((rec or {}).get("reg_no") or 0)
+            except (TypeError, ValueError):
+                n = 0
+            if n > best:
+                best = n
+        self.store.data["reg_no_seq"] = best
+        self.store.save()
+        return len(machines)
+
     def pending_count(self) -> int:
         """Số máy đang ở trạng thái pending (dùng chặn enroll ồ ạt)."""
         return sum(1 for r in self._machines().values()
@@ -301,6 +378,7 @@ class Registry:
         return {
             "machine_id": rec.get("machine_id"),
             "name": rec.get("name"),
+            "reg_no": rec.get("reg_no"),
             "version": rec.get("version", ""),
             "status": rec.get("status"),
             "online": self.is_online(rec, now),

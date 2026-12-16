@@ -1,10 +1,11 @@
-"""Agent client 2.2.1: nối máy ra Mango Server bằng WebSocket.
+"""Agent client 2.2.2: nối máy ra Mango Server bằng WebSocket.
 
 Luồng chạy:
-1. Nếu chưa enroll: enroll bằng MÃ ĐĂNG KÝ (POST /api/enroll, cần
-   --enroll-token hoặc MANGO_ENROLL_TOKEN). Từ 2.2.1 KHÔNG còn tự
-   enroll bằng URL (Server 1.2.2 đã xóa /api/enroll-request) — máy
-   chưa có mã thì dừng và báo rõ cách lấy mã trên dashboard.
+1. Nếu chưa enroll (không có machine_id + secret hợp lệ): tự enroll
+   KHÔNG CẦN MÃ (POST /api/enroll, 2.2.2) — máy hiện pending trên
+   dashboard, Quản trị viên duyệt thì mới nối được; chưa duyệt client
+   vẫn chạy và chờ. --enroll-token / MANGO_ENROLL_TOKEN vẫn được nhận
+   (tùy chọn, để tương thích Server cũ) và chỉ gửi kèm khi có giá trị.
 2. Mở WebSocket tới Server, xác thực bằng machine_id + secret.
 3. Gửi heartbeat ~30s (kèm bản local, Agent có đang nối không,
    client_version + allowed_tools — §2.2).
@@ -85,6 +86,10 @@ def _save_credential(config, data, machine_name: str):
         config.data["machine_name"] = machine_name
     config.save()
     log(f"Enroll xong: machine_id={data['machine_id']}, trang thai={data.get('status')}")
+    if str(data.get("status", "")).lower() == "pending":
+        log("May dang CHO DUYET (pending): Quan tri vien duyet tren "
+            "dashboard thi may moi noi duoc. Client van chay va cho, "
+            "khong can cai lai hay nhap ma.")
 
 
 def migrate_secret_to_dpapi(config) -> bool:
@@ -108,15 +113,21 @@ def migrate_secret_to_dpapi(config) -> bool:
     return True
 
 
-def enroll(config, enrollment_token: str, machine_name: str, version: str = ""):
-    """Đổi mã đăng ký lấy credential máy bền vững (1.0, giữ nguyên)."""
-    if not enrollment_token:
-        raise ValueError("Thieu ma dang ky (enrollment token)")
-    data = _post_json(config.server_enroll_url, {
-        "enrollment_token": enrollment_token,
+def enroll(config, enrollment_token: str = "", machine_name: str = "",
+           version: str = ""):
+    """Enroll máy chưa có danh tính lấy credential bền vững.
+
+    2.2.2: KHÔNG cần mã đăng ký — không có token thì payload không chứa
+    field enrollment_token, Server tạo máy ở trạng thái pending chờ
+    Quản trị viên duyệt. Token vẫn được gửi kèm khi người gọi truyền
+    vào (tương thích Server cũ còn yêu cầu mã)."""
+    payload = {
         "machine_name": machine_name or config.data.get("machine_name", ""),
         "version": version,
-    })
+    }
+    if enrollment_token:
+        payload["enrollment_token"] = enrollment_token
+    data = _post_json(config.server_enroll_url, payload)
     if not data.get("ok"):
         raise RuntimeError(f"Enroll that bai: {data.get('error', 'unknown')}")
     _save_credential(config, data, machine_name)

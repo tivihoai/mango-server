@@ -1,4 +1,4 @@
-"""Dashboard web của Mango Server 1.2.2.
+"""Dashboard web của Mango Server 1.3.0.
 
 Một trang HTML duy nhất tại /dashboard (không dùng thư viện ngoài, chỉ
 fetch API). Đăng nhập bằng mật khẩu quản trị Server, phiên lưu bằng
@@ -10,18 +10,28 @@ Dashboard cho Quản trị viên:
 - Xem danh sách máy (tên, trạng thái duyệt, online/offline, bản).
 - Bấm vào máy: xem chi tiết, duyệt/từ chối/thu hồi/xóa, xoay secret,
   gửi 1 lệnh tool, gửi lệnh quản trị (disconnect/status).
-- Tạo/thu hồi mã đăng ký (enrollment) và token Agent.
+- Duyệt/từ chối máy mới: từ 1.3.2 máy cài client xong tự enroll
+  KHÔNG cần mã đăng ký và nằm ở trạng thái chờ duyệt (pending) —
+  quản trị viên duyệt trên dashboard thì mới điều khiển được. Token
+  Agent và OAuth client (1.3.0, cho Gemini/MCP client chuẩn).
+- Quản lý Server (1.3.0, port từ live 1.2.3): sao lưu/khôi phục registry,
+  khởi động lại Server, xem log Server; trang Tải về: tải file cài đặt
+  (APK, gói client, Setup .exe, file Server).
 - Xem nhật ký (metadata) và trạng thái Server.
 - KHÔNG hiện mật khẩu Windows hay secret máy (2 thứ đó không có trên
   Server; secret máy/token chỉ hiện ĐÚNG 1 lần lúc tạo).
 
 Mọi API (trừ /api/login, /api/enroll và /api/packages/signing-key)
-đều yêu cầu session hợp lệ. /api/enroll yêu cầu mã đăng ký 1 lần
-(từ 1.2.2, đường enroll bằng URL không cần mã đã xóa).
+đều yêu cầu session hợp lệ. /api/enroll từ 1.3.2 KHÔNG bắt buộc mã
+đăng ký: không gửi mã (hoặc mã rỗng) thì máy vào trạng thái pending
+chờ duyệt; client cũ vẫn gửi mã thì mã phải hợp lệ và bị tiêu thụ
+như trước (tương thích ngược). API tạo/thu hồi mã đăng ký vẫn giữ ở
+backend cho client cũ, chỉ bỏ khỏi giao diện dashboard.
 """
 import hashlib
 import json
 import os
+import shutil
 import time
 
 from starlette.responses import (
@@ -32,6 +42,14 @@ from starlette.responses import (
 )
 
 from .security import new_token, real_client_ip
+from .server_ops import (
+    MAX_LOG_LINES,
+    schedule_server_restart,
+    server_root,
+    tail_log,
+    unwrap_registry_data,
+    validate_registry_data,
+)
 
 SESSION_TTL_SECONDS = 12 * 3600  # phiên dashboard hết hạn sau 12 giờ
 MAX_PACKAGE_BYTES = 200 * 1024 * 1024  # gói client tối đa 200MB (§4.4)
@@ -355,6 +373,8 @@ def make_dashboard_routes():
             machine_id, action, str(body.get("message", "")))
         return _json_ok({"ok": sent})
 
+    # API mã đăng ký giữ lại cho client cũ (tương thích ngược) —
+    # dashboard 1.3.2 không còn giao diện tạo mã nữa.
     async def enrollment_list(request):
         err = _need_auth(request)
         if err:
@@ -422,6 +442,31 @@ def make_dashboard_routes():
         token_id = request.path_params["token_id"]
         action = request.path_params["action"]
         auth = request.app.state.auth
+        if action == "update":
+            # 1.3.1: sua ten/may/nhom tool, giu nguyen token.
+            try:
+                body = await request.json()
+            except Exception:
+                return _json_err("Yeu cau khong hop le", 400)
+            old = next((t for t in auth.list_agent_tokens()
+                        if t["id"] == token_id), None)
+            if old is None:
+                return _json_err("Khong tim thay token", 404)
+            try:
+                rec = auth.update_agent_token(
+                    token_id, name=body.get("name"),
+                    machines=body.get("machines"),
+                    tool_groups=body.get("tool_groups"))
+            except ValueError as exc:
+                return _json_err(str(exc), 400)
+            request.app.state.audit.append(
+                "dashboard.agent_token_update", actor="admin",
+                token_id=token_id, name=rec["name"],
+                old_machines=old["machines"],
+                new_machines=rec["machines"],
+                old_tool_groups=old["tool_groups"],
+                new_tool_groups=rec["tool_groups"], ok=True)
+            return _json_ok({"ok": True, "record": rec})
         if action == "enable":
             ok = auth.set_agent_token_enabled(token_id, True)
         elif action == "disable":
@@ -431,6 +476,137 @@ def make_dashboard_routes():
         else:
             return _json_err("Hanh dong khong hop le", 400)
         return _json_ok({"ok": ok})
+
+    # ----- OAuth client cho Gemini/MCP client chuẩn (1.3.0) -----
+    async def oauth_client_list(request):
+        err = _need_auth(request)
+        if err:
+            return err
+        oauth = request.app.state.oauth
+        return _json_ok({
+            "clients": oauth.list_clients(),
+            "public_base_url": oauth.get_public_base_url(),
+            "mcp_url": oauth.mcp_url(),
+            "authorize_url": oauth.get_public_base_url() + "/oauth/authorize",
+            "token_url": oauth.get_public_base_url() + "/oauth/token",
+            "metadata_url": oauth.get_public_base_url() +
+                            "/.well-known/oauth-authorization-server",
+        })
+
+    async def oauth_client_create(request):
+        """Tạo OAuth client đăng ký tay (confidential): admin đặt tên,
+        máy + nhóm tool, redirect URI. Secret chỉ hiện 1 lần này."""
+        err = _need_auth_post(request)
+        if err:
+            return err
+        try:
+            body = await request.json()
+        except Exception:
+            return _json_err("Yeu cau khong hop le", 400)
+        name = str(body.get("name", "gemini"))
+        machines = body.get("machines", [])
+        groups = body.get("tool_groups", ["read"])
+        redirect_uris = body.get("redirect_uris", [])
+        auth_method = str(body.get("token_endpoint_auth_method",
+                                   "client_secret_post"))
+        if not isinstance(machines, list) or not isinstance(groups, list) \
+                or not isinstance(redirect_uris, list):
+            return _json_err("machines, tool_groups, redirect_uris phai la danh sach", 400)
+        try:
+            rec, secret = request.app.state.oauth.create_client(
+                name, machines, groups, [str(u) for u in redirect_uris],
+                auth_method=auth_method)
+        except ValueError as exc:
+            return _json_err(str(exc), 400)
+        request.app.state.audit.append("dashboard.oauth_client_create",
+                                       actor="admin", name=name, ok=True)
+        return _json_ok({"ok": True, "client_id": rec["client_id"],
+                         "client_secret": secret, "record": rec})
+
+    async def oauth_client_action(request):
+        err = _need_auth_post(request)
+        if err:
+            return err
+        client_id = request.path_params["client_id"]
+        action = request.path_params["action"]
+        oauth = request.app.state.oauth
+        if action == "update":
+            # 1.3.1: sua ten/may/nhom tool/redirect, giu nguyen secret;
+            # token dang song duoc cap nhat quyen ngay (xem oauth.py).
+            try:
+                body = await request.json()
+            except Exception:
+                return _json_err("Yeu cau khong hop le", 400)
+            old = next((c for c in oauth.list_clients()
+                        if c["client_id"] == client_id), None)
+            if old is None:
+                return _json_err("Khong tim thay OAuth client", 404)
+            try:
+                result = oauth.update_client(
+                    client_id, name=body.get("name"),
+                    machines=body.get("machines"),
+                    tool_groups=body.get("tool_groups"),
+                    redirect_uris=body.get("redirect_uris"))
+            except ValueError as exc:
+                return _json_err(str(exc), 400)
+            rec, tokens_updated = result
+            request.app.state.audit.append(
+                "dashboard.oauth_client_update", actor="admin",
+                client_id=client_id, name=rec["name"],
+                old_machines=old["machines"],
+                new_machines=rec["machines"],
+                old_tool_groups=old["tool_groups"],
+                new_tool_groups=rec["tool_groups"],
+                tokens_updated=tokens_updated, ok=True)
+            return _json_ok({"ok": True, "record": rec,
+                             "tokens_updated": tokens_updated})
+        if action == "enable":
+            ok = oauth.set_client_enabled(client_id, True)
+            return _json_ok({"ok": ok})
+        if action == "disable":
+            ok = oauth.set_client_enabled(client_id, False)
+            return _json_ok({"ok": ok})
+        if action == "delete":
+            ok = oauth.delete_client(client_id)
+            request.app.state.audit.append("dashboard.oauth_client_delete",
+                                           actor="admin", client_id=client_id, ok=ok)
+            return _json_ok({"ok": ok})
+        if action == "rotate-secret":
+            secret = oauth.rotate_client_secret(client_id)
+            if secret is None:
+                return _json_err("Client public hoac khong ton tai", 400)
+            request.app.state.audit.append("dashboard.oauth_client_rotate",
+                                           actor="admin", client_id=client_id, ok=True)
+            return _json_ok({"ok": True, "client_secret": secret})
+        return _json_err("Hanh dong khong hop le", 400)
+
+    async def oauth_settings_get(request):
+        err = _need_auth(request)
+        if err:
+            return err
+        oauth = request.app.state.oauth
+        return _json_ok({"public_base_url": oauth.get_public_base_url(),
+                         "mcp_url": oauth.mcp_url()})
+
+    async def oauth_settings_set(request):
+        """Đổi URL công khai của server (dùng cho metadata OAuth + kiểm
+        tra audience). Chỉ nhận https://host[:port]."""
+        err = _need_auth_post(request)
+        if err:
+            return err
+        try:
+            body = await request.json()
+        except Exception:
+            return _json_err("Yeu cau khong hop le", 400)
+        try:
+            url = request.app.state.oauth.set_public_base_url(
+                str(body.get("public_base_url", "")))
+        except ValueError as exc:
+            return _json_err(str(exc), 400)
+        request.app.state.audit.append("dashboard.oauth_settings",
+                                       actor="admin", public_base_url=url, ok=True)
+        return _json_ok({"ok": True, "public_base_url": url,
+                         "mcp_url": request.app.state.oauth.mcp_url()})
 
     async def audit_list(request):
         err = _need_auth(request)
@@ -443,13 +619,22 @@ def make_dashboard_routes():
         return _json_ok({"entries": request.app.state.audit.read_last(max(1, min(limit, 500)))})
 
     async def enroll(request):
-        """Máy mới dùng mã đăng ký để đổi lấy credential bền vững.
+        """Máy mới enroll để đổi lấy credential bền vững.
         Public (không cần session) nhưng bị giới hạn tốc độ theo IP.
         Trả {machine_id, secret} — secret chỉ hiện 1 lần này.
 
-        1.2.2 (R1): giới hạn số máy pending cùng lúc (mặc định 20, đổi
-        được trên dashboard) và rate-limit cả enroll THÀNH CÔNG theo IP
-        (tối đa 10/giờ/IP) để không ai đăng ký ồ ạt máy giả."""
+        1.3.2: mã đăng ký KHÔNG còn bắt buộc. Không gửi
+        `enrollment_token` (hoặc gửi rỗng) thì máy enroll thẳng vào
+        trạng thái pending chờ quản trị viên duyệt — duyệt mới là
+        cổng kiểm soát, máy pending không gọi được machine_call.
+        Client cũ vẫn gửi mã thì mã phải hợp lệ và bị tiêu thụ 1 lần
+        như trước; mã sai/hết hạn/đã dùng -> 401 (không âm thầm cho
+        qua thành enroll không mã).
+
+        1.2.2 (R1): giới hạn số máy pending cùng lúc (mặc định 20) và
+        rate-limit cả enroll THÀNH CÔNG theo IP (xem
+        MAX_ENROLL_SUCCESS_PER_HOUR trong app.py) để không ai đăng ký
+        ồ ạt máy giả — 2 giới hạn này là hàng rào chính khi không mã."""
         st = request.app.state
         client_ip = real_client_ip(request)
         if st.enroll_limiter.is_blocked(client_ip):
@@ -458,38 +643,49 @@ def make_dashboard_routes():
             body = await request.json()
         except Exception:
             return _json_err("Yeu cau khong hop le", 400)
-        token = str(body.get("enrollment_token", ""))
-        name = str(body.get("machine_name", ""))
-        version = str(body.get("version", ""))
-        rec = st.auth.consume_enrollment_token(token)
-        if rec is None:
-            st.enroll_limiter.record_failure(client_ip)
-            st.audit.append("enroll.failed", actor="enroll", ok=False,
-                            error_code="INVALID_ENROLLMENT_TOKEN")
-            return _json_err("Ma dang ky khong hop le, het han hoac da dung", 401)
-        # Mã hợp lệ nhưng vẫn chặn nếu đã quá nhiều máy pending hoặc
-        # IP này enroll thành công quá nhiều trong giờ qua.
+        if not isinstance(body, dict):
+            return _json_err("Yeu cau khong hop le", 400)
+        token = str(body.get("enrollment_token") or "").strip()
+        name = str(body.get("machine_name") or "")
+        version = str(body.get("version") or "")
+        codeless = not token
+        if token:
+            # Client cũ gửi mã: mã phải đúng và bị tiêu thụ như trước.
+            rec = st.auth.consume_enrollment_token(token)
+            if rec is None:
+                st.enroll_limiter.record_failure(client_ip)
+                st.audit.append("enroll.failed", actor="enroll", ok=False,
+                                client_ip=client_ip, machine_name=name,
+                                codeless=False,
+                                error_code="INVALID_ENROLLMENT_TOKEN")
+                return _json_err("Ma dang ky khong hop le, het han hoac da dung", 401)
+        # Vẫn chặn nếu đã quá nhiều máy pending hoặc IP này enroll
+        # thành công quá nhiều trong giờ qua.
         max_pending = st.auth.get_max_pending_machines()
         if st.registry.pending_count() >= max_pending:
             st.audit.append("enroll.failed", actor="enroll", ok=False,
-                            error_code="PENDING_LIMIT")
+                            client_ip=client_ip, machine_name=name,
+                            codeless=codeless, error_code="PENDING_LIMIT")
             return _json_err(
                 f"Da co {max_pending} may dang cho duyet, hay duyet hoac xoa bot truoc khi enroll may moi",
                 429)
         success_limiter = getattr(st, "enroll_success_limiter", None)
         if success_limiter is not None and not success_limiter.allow(client_ip):
             st.audit.append("enroll.failed", actor="enroll", ok=False,
-                            error_code="RATE_LIMITED")
+                            client_ip=client_ip, machine_name=name,
+                            codeless=codeless, error_code="RATE_LIMITED")
             return _json_err("IP nay da enroll qua nhieu may trong gio qua, thu lai sau",
                              429)
         machine_id, secret = make_machine_credential()
-        st.registry.enroll(name or machine_id, version, secret, machine_id)
+        st.registry.enroll(name or machine_id, version, secret, machine_id,
+                           last_ip=client_ip)
         duplicate = name and name.lower() in [
             n.lower() for n in st.registry.duplicate_names()]
         st.audit.append("enroll.ok", actor="enroll", machine_id=machine_id,
-                        machine_name=name, ok=True)
+                        machine_name=name, client_ip=client_ip,
+                        codeless=codeless, ok=True)
         return _json_ok({"ok": True, "machine_id": machine_id, "secret": secret,
-                         "status": "pending",
+                         "status": "pending", "codeless": codeless,
                          "duplicate_name": bool(duplicate),
                          "note": "May dang o trang thai cho duyet. Quan tri vien duyet tren dashboard thi moi dieu khien duoc."
                          + (" CANH BAO: da co may khac cung ten nay, kiem tra ky truoc khi duyet."
@@ -513,6 +709,8 @@ def make_dashboard_routes():
             "machines_online": sum(1 for m in machines if m["online"]),
             "machines_pending": sum(1 for m in machines if m["status"] == "pending"),
             "agent_tokens_total": len(st.auth.list_agent_tokens()),
+            "oauth_clients_total": len(st.oauth.list_clients()),
+            "public_base_url": st.oauth.get_public_base_url(),
             "enrollment_ttl_seconds": st.auth.get_enrollment_ttl(),
             "max_pending_machines": st.auth.get_max_pending_machines(),
             "admin_password_set": st.auth.admin_password_set(),
@@ -585,6 +783,96 @@ def make_dashboard_routes():
                         enrollment_ttl_seconds=st.auth.get_enrollment_ttl(), ok=True)
         return _json_ok({"ok": True,
                          "enrollment_ttl_seconds": st.auth.get_enrollment_ttl()})
+
+    async def backup_registry(request):
+        """Tải file registry.json (sao lưu danh sách máy, port từ live 1.2.3)."""
+        err = _need_auth(request)
+        if err:
+            return err
+        st = request.app.state
+        path = os.path.join(str(st.data_dir), "registry.json")
+        st.audit.append("dashboard.backup_registry", actor="admin", ok=True)
+        return FileResponse(path, media_type="application/json",
+                            filename="registry.json")
+
+    # ----- Quản lý Server (port từ live 1.2.3) -----
+    async def server_registry_restore(request):
+        """Khôi phục registry từ file sao lưu (multipart, field file).
+        Validate kỹ trước; sao lưu registry hiện tại ra
+        registry.json.bak-<timestamp> rồi mới thay."""
+        err = _need_auth_post(request)
+        if err:
+            return err
+        st = request.app.state
+        try:
+            form = await request.form()
+        except Exception:
+            return _json_err("Yeu cau khong hop le (can multipart/form-data)", 400)
+        upload = form.get("file")
+        if upload is None or not hasattr(upload, "read"):
+            return _json_err("Thieu file registry.json", 400)
+        try:
+            raw = await upload.read()
+        except Exception:
+            return _json_err("Khong doc duoc file", 400)
+        try:
+            data = json.loads(raw.decode("utf-8-sig"))
+        except Exception:
+            return _json_err("File khong phai JSON hop le", 400)
+        ok, info = validate_registry_data(data)
+        if not ok:
+            return _json_err(info, 400)
+        machines = unwrap_registry_data(data)
+        data_dir = str(st.data_dir)
+        ts = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        backup_name = f"registry.json.bak-{ts}"
+        backup_path = os.path.join(data_dir, backup_name)
+        cur_path = os.path.join(data_dir, "registry.json")
+        try:
+            shutil.copyfile(cur_path, backup_path)
+        except Exception as exc:
+            return _json_err(f"Khong sao luu duoc registry hien tai: {exc}", 500)
+        count = st.registry.restore(machines)
+        st.audit.append("dashboard.registry_restore", actor="admin",
+                        restored_count=count, backup_file=backup_name, ok=True)
+        return _json_ok({"ok": True, "restored_count": count,
+                         "backup_file": backup_name})
+
+    async def server_restart(request):
+        """Khởi động lại Server: ghi script restart rồi chạy detached,
+        trả ngay (không chờ trong request)."""
+        err = _need_auth_post(request)
+        if err:
+            return err
+        st = request.app.state
+        try:
+            script = schedule_server_restart(str(st.data_dir))
+        except Exception as exc:
+            return _json_err(f"Khong len lich khoi dong lai duoc: {exc}", 500)
+        st.audit.append("dashboard.server_restart", actor="admin",
+                        script=os.path.basename(script), ok=True)
+        return _json_ok({"ok": True, "restarting": True})
+
+    async def server_logs(request):
+        """Xem đuôi log Server (?lines=N, mặc định 200, tối đa 1000)."""
+        err = _need_auth(request)
+        if err:
+            return err
+        st = request.app.state
+        try:
+            n = int(request.query_params.get("lines", "200"))
+        except (TypeError, ValueError):
+            n = 200
+        n = max(1, min(n, MAX_LOG_LINES))
+        root = server_root(str(st.data_dir))
+        candidates = [os.path.join(root, "server.log"),
+                      os.path.join(str(st.data_dir), "server.log")]
+        path = next((p for p in candidates if os.path.exists(p)),
+                    candidates[0])
+        lines, total, exists = tail_log(path, n)
+        return _json_ok({"lines": lines, "total_lines": total,
+                         "path": path, "exists": exists,
+                         "version": st.version})
 
     # ----- Nấc 2 (§2.3): API scope máy -----
     async def machine_scope_get(request):
@@ -822,6 +1110,154 @@ def make_dashboard_routes():
             resp.headers["X-Mango-Signature"] = rec_pkg["signature"]
         return resp
 
+    # ----- Trang Tải về: file cài đặt (APK, gói client, Setup .exe,
+    # file Server) — chỉ phiên dashboard quản trị (port từ live 1.2.3) -----
+    async def downloads(request):
+        """Tóm tắt file cài đặt cho trang Tải về: APK mới nhất + gói
+        client Windows (.zip) mới nhất trong kho gói nâng cấp, và toàn
+        bộ file cài đặt tay trong kho installers."""
+        err = _need_auth(request)
+        if err:
+            return err
+        st = request.app.state
+        pkgs = st.packages.list()
+
+        def _dl(pkg):
+            return {"version": pkg.get("version"),
+                    "filename": pkg.get("filename"),
+                    "size": pkg.get("size"),
+                    "sha256": pkg.get("sha256"),
+                    "requires_restart": bool(pkg.get("requires_restart", False)),
+                    "note": pkg.get("note", ""),
+                    "download_url": f"/api/packages/{pkg.get('version')}/download"}
+
+        apks = [p for p in pkgs
+                if str(p.get("filename", "")).lower().endswith(".apk")]
+        zips = [p for p in pkgs
+                if str(p.get("filename", "")).lower().endswith(".zip")]
+        installers = [{
+            "name": rec.get("name"),
+            "kind": rec.get("kind", "other"),
+            "size": rec.get("size"),
+            "sha256": rec.get("sha256"),
+            "created_at": rec.get("created_at"),
+            "note": rec.get("note", ""),
+            "download_url": f"/api/installers/{rec.get('name')}/download",
+        } for rec in st.installers.list()]
+        return _json_ok({
+            "android": _dl(apks[-1]) if apks else None,
+            "windows_package": _dl(zips[-1]) if zips else None,
+            "installers": installers,
+        })
+
+    async def installers_list(request):
+        err = _need_auth(request)
+        if err:
+            return err
+        return _json_ok({"installers": request.app.state.installers.list()})
+
+    async def installers_upload(request):
+        err = _need_auth_post(request)
+        if err:
+            return err
+        st = request.app.state
+        try:
+            form = await request.form()
+        except Exception:
+            return _json_err("Yeu cau khong hop le (can multipart/form-data)", 400)
+        kind = str(form.get("kind", "other") or "other").strip().lower()
+        if kind not in ("client", "server", "other"):
+            kind = "other"
+        note = str(form.get("note", "") or "")
+        upload = form.get("file")
+        if upload is None or not hasattr(upload, "read"):
+            return _json_err("Thieu file cai dat (.exe, .zip hoac .apk)", 400)
+        filename = str(getattr(upload, "filename", "") or "")
+        if (".." in filename or "/" in filename or "\\" in filename
+                or not filename):
+            return _json_err("Ten file khong hop le", 400)
+        if not (filename.lower().endswith(".exe")
+                or filename.lower().endswith(".zip")
+                or filename.lower().endswith(".apk")):
+            return _json_err("File cai dat phai la .exe, .zip hoac .apk", 400)
+        installers_dir = st.installers.installers_dir
+        installers_dir.mkdir(parents=True, exist_ok=True)
+        tmp_path = installers_dir / (filename + ".tmp")
+        sha = hashlib.sha256()
+        size = 0
+        try:
+            with open(tmp_path, "wb") as f:
+                while True:
+                    chunk = await upload.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    if size > MAX_PACKAGE_BYTES:
+                        raise ValueError("File vuot qua 200MB")
+                    sha.update(chunk)
+                    f.write(chunk)
+        except ValueError as exc:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            return _json_err(str(exc), 413)
+        except Exception:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            return _json_err("Khong doc duoc file upload", 400)
+        dest = installers_dir / filename
+        os.replace(tmp_path, dest)
+        record = {
+            "name": filename,
+            "kind": kind,
+            "size": size,
+            "sha256": sha.hexdigest(),
+            "created_at": int(time.time()),
+            "note": note,
+        }
+        st.installers.add(record)
+        st.audit.append("dashboard.installer_upload", actor="admin",
+                        name=filename, kind=kind, size=size, ok=True)
+        return _json_ok({"ok": True, "installer": record})
+
+    async def installers_delete(request):
+        err = _need_auth_post(request)
+        if err:
+            return err
+        name = request.path_params["name"]
+        st = request.app.state
+        if not st.installers.delete(name):
+            return _json_err("Khong tim thay file", 404)
+        st.audit.append("dashboard.installer_delete", actor="admin",
+                        name=name, ok=True)
+        return _json_ok({"ok": True})
+
+    async def installers_download(request):
+        """Tải file cài đặt từ trình duyệt. Chỉ phiên dashboard quản
+        trị (cookie ms_session); không dùng credential máy."""
+        st = request.app.state
+        name = request.path_params["name"]
+        if not st.sessions.valid(_session_id(request)):
+            return _json_err("Dang nhap bang mat khau quan tri truoc", 401)
+        if ".." in name or "/" in name or "\\" in name:
+            return _json_err("Ten file khong hop le", 400)
+        path = st.installers.file_path(name)
+        if path is None or not path.exists():
+            return _json_err("Khong tim thay file", 404)
+        st.audit.append("installer.download", actor="admin", name=name,
+                        ok=True)
+        if name.lower().endswith(".apk"):
+            media = "application/vnd.android.package-archive"
+        elif name.lower().endswith(".zip"):
+            media = "application/zip"
+        else:
+            media = "application/octet-stream"
+        return FileResponse(str(path), media_type=media,
+                            filename=path.name)
+
     async def signing_key(request):
         """Khóa công khai Ed25519 để client verify gói nâng cấp (public,
         không cần xác thực — chỉ là khóa công khai)."""
@@ -872,7 +1308,19 @@ def make_dashboard_routes():
         "enrollment_revoke": enrollment_revoke,
         "agent_token_list": agent_token_list, "agent_token_create": agent_token_create,
         "agent_token_action": agent_token_action, "audit_list": audit_list,
+        "oauth_client_list": oauth_client_list,
+        "oauth_client_create": oauth_client_create,
+        "oauth_client_action": oauth_client_action,
+        "oauth_settings_get": oauth_settings_get,
+        "oauth_settings_set": oauth_settings_set,
         "enroll": enroll,
+        "backup_registry": backup_registry,
+        "server_registry_restore": server_registry_restore,
+        "server_restart": server_restart, "server_logs": server_logs,
+        "downloads": downloads,
+        "installers_list": installers_list, "installers_upload": installers_upload,
+        "installers_delete": installers_delete,
+        "installers_download": installers_download,
         "signing_key": signing_key, "rotate_secret_self": rotate_secret_self,
         "config": config, "config_change_password": config_change_password,
         "config_enrollment_ttl": config_enrollment_ttl,
@@ -959,7 +1407,7 @@ code{background:#1e293b;padding:1px 5px;border-radius:4px;font-size:12px}
   <div class="right">
     <span class="clock" id="clock">—</span>
     <button class="primary" onclick="doScanNow()">Quét ngay</button>
-    <button onclick="showTab('enroll')">+ Thêm máy</button>
+    <button onclick="showPending()">Máy chờ duyệt (<span id="pendingCount">0</span>)</button>
     <button onclick="showTab('config')">Cài đặt</button>
     <button onclick="doLogout()">Đăng xuất</button>
   </div>
@@ -1002,9 +1450,11 @@ code{background:#1e293b;padding:1px 5px;border-radius:4px;font-size:12px}
     <button data-tab="report" onclick="showTab('report')">Báo cáo</button>
     <button data-tab="logs" onclick="showTab('logs')">Logs máy</button>
     <button data-tab="audit" onclick="showTab('audit')">Nhật ký thao tác</button>
-    <button data-tab="enroll" onclick="showTab('enroll')">Mã đăng ký</button>
     <button data-tab="tokens" onclick="showTab('tokens')">Token Agent</button>
+    <button data-tab="oauth" onclick="showTab('oauth')">OAuth (Gemini)</button>
     <button data-tab="config" onclick="showTab('config')">Cấu hình</button>
+    <button data-tab="server" onclick="showTab('server')">Quản lý Server</button>
+    <button data-tab="downloads" onclick="showTab('downloads')">Tải về</button>
   </div>
 
   <div id="tab-dashboard">
@@ -1036,15 +1486,6 @@ code{background:#1e293b;padding:1px 5px;border-radius:4px;font-size:12px}
     <pre id="auditOut"></pre>
   </div>
 
-  <div id="tab-enroll" class="card hidden">
-    <h2>Mã đăng ký (dùng 1 lần)</h2>
-    <p class="muted" id="enrollTtlNote">Hạn mã đăng ký: xem ở tab Cấu hình.</p>
-    <input id="enrollLabel" placeholder="Ghi chú (vd: may-01)">
-    <button class="primary" onclick="createEnroll()">Tạo mã mới</button>
-    <pre id="enrollOut" class="hidden"></pre>
-    <div id="enrollList"></div>
-  </div>
-
   <div id="tab-tokens" class="card hidden">
     <h2>Token Agent</h2>
     <input id="tokName" placeholder="Tên Agent (vd: Muse)">
@@ -1052,17 +1493,37 @@ code{background:#1e293b;padding:1px 5px;border-radius:4px;font-size:12px}
     <input id="tokGroups" placeholder="Nhóm tool: read,control,files,admin (cách nhau bằng dấu phẩy)">
     <button class="primary" onclick="createToken()">Tạo token mới</button>
     <pre id="tokOut" class="hidden"></pre>
+    <div id="tokEdit"></div>
     <div id="tokList"></div>
+  </div>
+
+  <div id="tab-oauth" class="card hidden">
+    <h2>OAuth client — cho Gemini / MCP client chuẩn (1.3.1)</h2>
+    <p class="muted">Gemini từ chối bearer token tĩnh và bắt buộc OAuth. Cách dùng: tạo OAuth client ở đây, lấy <b>client ID + client secret</b> (secret chỉ hiện 1 lần) dán vào form add MCP của Gemini, cùng các URL bên dưới. Gemini cũng có thể tự đăng ký client động (không cần tạo tay) — lúc đó admin chọn máy + nhóm tool trên trang xác nhận.</p>
+    <h3>Endpoint dùng cho Gemini</h3>
+    <pre id="oauthEndpoints">Đang tải...</pre>
+    <h3>URL công khai của server</h3>
+    <p class="muted">Dùng cho metadata OAuth và kiểm tra audience của token. Mặc định là URL Cloudflare Tunnel của server này.</p>
+    <input id="oauthBaseUrl" placeholder="https://mango.example.com">
+    <button class="primary" onclick="saveOAuthBaseUrl()">Lưu URL công khai</button>
+    <h3>Tạo OAuth client mới</h3>
+    <input id="oauthName" placeholder="Tên client (vd: Gemini)">
+    <input id="oauthMachines" placeholder="Máy được chạm: * hoặc machine_id, cách nhau bằng dấu phẩy (để trống = chọn lúc xác nhận)">
+    <input id="oauthGroups" placeholder="Nhóm tool: read,control,files,admin (cách nhau bằng dấu phẩy)">
+    <input id="oauthRedirects" placeholder="Redirect URI (vd: https://vertexaisearch.cloud.google.com/oauth-redirect), cách nhau bằng dấu phẩy — redirect của Gemini được chấp nhận sẵn">
+    <button class="primary" onclick="createOAuthClient()">Tạo OAuth client</button>
+    <pre id="oauthOut" class="hidden"></pre>
+    <div id="oauthEdit"></div>
+    <div id="oauthList"></div>
   </div>
 
   <div id="tab-config" class="card hidden">
     <h2>Cấu hình Server</h2>
     <h3>Thông tin Server (chỉ xem)</h3>
     <pre id="configOut"></pre>
-    <h3>Hạn mã đăng ký</h3>
-    <p class="muted">Mã đăng ký hết hạn sau số giây này (60..2592000, mặc định 86400 = 24 giờ).</p>
-    <input id="ttlSeconds" type="number" placeholder="Số giây (vd: 86400)">
-    <button class="primary" onclick="setTtl()">Đổi hạn mã đăng ký</button>
+    <h3>Thêm máy mới</h3>
+    <p class="muted">Không cần mã đăng ký: cài MangoClient lên máy mới, máy sẽ tự xuất hiện trong danh sách ở trạng thái <b>Chờ duyệt</b> (kèm tên máy, IP và thời gian đăng ký). Kiểm tra đúng máy của mình rồi bấm vào máy và chọn <b>Duyệt</b> — chưa duyệt thì không điều khiển được.</p>
+    <button class="primary" onclick="showPending()">Xem máy chờ duyệt</button>
     <h3>Đổi mật khẩu quản trị</h3>
     <input id="pwCurrent" type="password" placeholder="Mật khẩu hiện tại">
     <input id="pwNew1" type="password" placeholder="Mật khẩu mới (tối thiểu 4 ký tự)">
@@ -1077,6 +1538,48 @@ code{background:#1e293b;padding:1px 5px;border-radius:4px;font-size:12px}
     <input id="pkgFile" type="file" accept=".zip">
     <button class="primary" onclick="uploadPackage()">Upload gói</button>
     <div id="pkgList"></div>
+  </div>
+
+  <div id="tab-server" class="card hidden">
+    <h2>Quản lý Server</h2>
+    <p id="serverInfo" class="muted">Đang tải thông tin Server…</p>
+    <h3>Sao lưu registry</h3>
+    <p class="muted">Tải file registry.json hiện tại (danh sách máy) về máy.</p>
+    <button onclick="downloadRegistryBackup()">Tải sao lưu registry</button>
+    <h3>Khôi phục registry</h3>
+    <p class="muted">Thay toàn bộ danh sách máy bằng file sao lưu đã tải. Registry hiện tại sẽ được sao lưu trước.</p>
+    <input id="restoreFile" type="file" accept=".json">
+    <button class="primary" onclick="restoreRegistry()">Khôi phục registry</button>
+    <p id="restoreMsg" class="muted"></p>
+    <h3>Khởi động lại Server</h3>
+    <p class="muted">Server sẽ dừng rồi tự chạy lại trong ~15 giây. Trang sẽ tự tải lại.</p>
+    <button class="danger" onclick="restartServer()">Khởi động lại Server</button>
+    <p id="restartMsg" class="muted"></p>
+    <h3>Log Server</h3>
+    <select id="logLines" style="width:auto;display:inline-block">
+      <option value="100">100 dòng</option>
+      <option value="200" selected>200 dòng</option>
+      <option value="500">500 dòng</option>
+    </select>
+    <button onclick="loadServerLogs()">Tải log Server</button>
+    <pre id="serverLogOut" style="max-height:400px;overflow:auto">Chưa tải log.</pre>
+  </div>
+
+  <div id="tab-downloads" class="card hidden">
+    <h2>Tải về — File cài đặt</h2>
+    <p class="muted">Tải file cài đặt về máy để cài mới, không cần tìm file nữa. Chỉ Quản trị viên đã đăng nhập mới thấy trang này; file không công khai.</p>
+    <div id="dlBody"><p class="muted">Đang tải…</p></div>
+    <h3>Upload file cài đặt</h3>
+    <p class="muted">Upload file .exe / .zip / .apk (tối đa 200MB). File cài đặt Windows (Setup .exe, bản chuẩn và bản CustomHost) và file Server (.exe / .zip) upload ở đây sau khi build xong trên máy Windows.</p>
+    <select id="instKind" style="width:auto;display:inline-block">
+      <option value="client">Client Windows</option>
+      <option value="server">Server</option>
+      <option value="other">Khác</option>
+    </select>
+    <input id="instNote" placeholder="Ghi chú (vd: bản chuẩn / CustomHost)">
+    <input id="instFile" type="file" accept=".exe,.zip,.apk">
+    <button class="primary" onclick="uploadInstaller()">Upload file cài đặt</button>
+    <p id="instMsg" class="muted"></p>
   </div>
 </div>
 </main>
@@ -1114,16 +1617,19 @@ function barCls(p){ return p>=90?'bad':(p>=70?'warn':''); }
 function bar(p){ p=Math.max(0,Math.min(100,p||0)); return `<div class="bar"><i class="${barCls(p)}" style="width:${p}%"></i></div>`; }
 function showTab(name){
   document.querySelectorAll('.tabs button[data-tab]').forEach(b=>b.classList.toggle('active', b.dataset.tab===name));
-  ['dashboard','report','logs','audit','enroll','tokens','config'].forEach(t=>document.getElementById('tab-'+t).classList.toggle('hidden', t!==name));
+  ['dashboard','report','logs','audit','tokens','oauth','config','server','downloads'].forEach(t=>document.getElementById('tab-'+t).classList.toggle('hidden', t!==name));
   if(name==='dashboard') loadOverview();
   if(name==='report') renderReport();
   if(name==='logs') loadMachineLogs();
   if(name==='audit') loadAudit();
-  if(name==='enroll') loadEnroll();
   if(name==='tokens') loadTokens();
+  if(name==='oauth') loadOAuth();
   if(name==='config') loadConfig();
+  if(name==='server'){ loadServerInfo(); loadServerLogs(); }
+  if(name==='downloads') loadDownloads();
 }
-function loadAll(){ loadOverview(); loadEnroll(); loadTokens(); loadAudit(); loadConfig(); }
+function loadAll(){ loadOverview(); loadTokens(); loadOAuth(); loadAudit(); loadConfig(); loadDownloads(); }
+function showPending(){ showTab('dashboard'); document.getElementById('fStatus').value='pending'; renderTable(); }
 async function loadOverview(){
   try{
     const d=await api('/api/machines/overview');
@@ -1136,7 +1642,8 @@ async function loadOverview(){
     document.getElementById('vRdp').textContent=c.rdp_open??'—';
     document.getElementById('vLastScan').textContent=fmtClock(d.last_scan_at);
     document.getElementById('vHistory').textContent=(d.scan_count||0)+' lần quét';
-    document.getElementById('subStats').textContent='Tổng '+(c.total||0)+' máy · '+(c.online||0)+' đang bật · '+(c.offline||0)+' offline';
+    document.getElementById('subStats').textContent='Tổng '+(c.total||0)+' máy · '+(c.online||0)+' đang bật · '+(c.offline||0)+' offline · '+(c.pending||0)+' chờ duyệt';
+    const pc=document.getElementById('pendingCount'); if(pc) pc.textContent=c.pending||0;
     document.getElementById('updatedAt').textContent='Cập nhật: '+fmtClock(d.last_scan_at)+' · Stats: '+fmtClock(d.last_stats_at);
     renderTable();
     const sel=document.getElementById('logMachine');
@@ -1204,7 +1711,7 @@ function diskCell(m){
 }
 function machineNameCell(m){
   const s=m.stats||{};
-  const sub=[s.hostname||'', s.user||''].filter(Boolean).join(' · ');
+  const sub=[s.hostname||'', s.user||'', m.status==='pending'?('Đăng ký: '+fmtTime(m.created_at)):''].filter(Boolean).join(' · ');
   // 1.2.2: cảnh báo tên trùng — có thể là máy giả mạo tên máy thật.
   const dup=(OV&&OV.duplicate_names||[]).some(n=>n.toLowerCase()===(m.name||'').toLowerCase());
   const warn=dup?' <span class="badge bad" title="Đã có máy khác cùng tên này — kiểm tra kỹ trước khi duyệt">⚠ TRÙNG TÊN</span>':'';
@@ -1220,7 +1727,7 @@ function renderTable(){
       const ping=m.ping_ms===null||m.ping_ms===undefined?'<span class="muted">—</span>':('<b class="'+(m.ping_ms<50?'ok':(m.ping_ms<200?'warn':'bad'))+'">'+m.ping_ms+' ms</b>');
       return `<tr onclick="showMachine('${esc(m.machine_id)}')">
         <td>${i+1}</td><td>${machineNameCell(m)}</td><td>${esc(m.last_ip||'—')}</td>
-        <td>${st}<br><span class="badge ${esc(m.status)}">${esc(m.status)}</span></td>
+        <td>${st}<br><span class="badge ${esc(m.status)}">${m.status==='pending'?'Chờ duyệt':esc(m.status)}</span>${m.status==='pending'?'<div class="small">Đăng ký: '+fmtTime(m.created_at)+'</div>':''}</td>
         <td>${ping}</td>
         <td>${m.ssh_open?'<span class="ok">Mở</span>':'<span class="muted">Đóng</span>'}</td>
         <td>${m.rdp_open?'<span class="ok">Mở</span>':'<span class="muted">Đóng</span>'}</td>
@@ -1237,8 +1744,8 @@ function renderCardsView(rows){
   w.innerHTML=rows.map(m=>{
     const st=m.online?'<span class="dot on"></span>Đang bật':'<span class="dot off"></span>Offline';
     return `<div class="card" onclick="showMachine('${esc(m.machine_id)}')" style="cursor:pointer">
-      <b>${esc(m.name||m.machine_id)}</b> <span class="badge ${esc(m.status)}">${esc(m.status)}</span>
-      <div class="small">${esc(m.last_ip||'—')} · ${st} · Ping ${m.ping_ms??'—'} ms · SSH ${m.ssh_open?'Mở':'Đóng'} · RDP ${m.rdp_open?'Mở':'Đóng'}</div>
+      ${machineNameCell(m)} <span class="badge ${esc(m.status)}">${m.status==='pending'?'Chờ duyệt':esc(m.status)}</span>
+      <div class="small">IP ${esc(m.last_ip||'—')} · ${st} · Ping ${m.ping_ms??'—'} ms · SSH ${m.ssh_open?'Mở':'Đóng'} · RDP ${m.rdp_open?'Mở':'Đóng'}</div>
       <div style="margin-top:8px"><div class="small">CPU</div>${cpuCell(m)}</div>
       <div style="margin-top:6px"><div class="small">RAM</div>${ramCell(m)}</div>
       <div style="margin-top:6px"><div class="small">GPU</div>${gpuCell(m)}</div>
@@ -1300,7 +1807,9 @@ async function showMachine(id){
   const m=(OV.machines||[]).find(x=>x.machine_id===id); if(!m) return;
   const el=document.getElementById('machineDetail');
   el.classList.remove('hidden');
+  const dup=(OV.duplicate_names||[]).some(n=>n.toLowerCase()===(m.name||'').toLowerCase());
   el.innerHTML=`<h3>${esc(m.name)} <code>${esc(m.machine_id)}</code></h3>
+  <p class="muted">Trạng thái: <b>${m.status==='pending'?'Chờ duyệt':esc(m.status)}</b> • Đăng ký lúc: <b>${fmtTime(m.created_at)}</b> • IP: <b>${esc(m.last_ip||'—')}</b>${dup?' • <span class="badge bad">⚠ TRÙNG TÊN với máy khác — kiểm tra kỹ trước khi duyệt</span>':''}</p>
   <p class="muted">Bản Client: <b>${esc(m.client_version||'(chưa báo)')}</b> • Bản MangoMCP trên máy: <b>${esc(m.version||'(chưa báo)')}</b> • Agent nối: <b>${m.agent_connected?'có':'không'}</b> • IP: ${esc(m.last_ip||'—')} • Ping: ${m.ping_ms??'—'} ms • SSH: ${m.ssh_open?'Mở':'Đóng'} • RDP: ${m.rdp_open?'Mở':'Đóng'}</p>
   <p class="muted">Stats lúc: ${fmtTime(m.stats_at)}${m.stats_error? ' • Lỗi stats: '+esc(m.stats_error):''}</p>
   <pre>${esc(JSON.stringify(m.stats||{},null,2))}</pre>
@@ -1346,24 +1855,63 @@ async function callTool(id){
   catch(e){ out.textContent='Lỗi: '+e.message; }
   loadOverview();
 }
-async function loadEnroll(){
-  try{ const d=await api('/api/enrollment');
-    document.getElementById('enrollList').innerHTML='<table><tr><th>Ghi chú</th><th>Tạo lúc</th><th>Hết hạn</th><th>Đã dùng</th><th>Dùng bởi</th></tr>'+
-    d.tokens.map(t=>`<tr><td>${esc(t.label||'')}</td><td>${new Date(t.created_at*1000).toLocaleString()}</td><td>${new Date(t.expires_at*1000).toLocaleString()}</td><td>${t.used?'rồi':'chưa'}${t.expired?' (hết hạn)':''}</td><td>${esc(t.used_by||'')}</td></tr>`).join('')+'</table>';
-  }catch(e){}
+let TOKENS=[], OAUTH_CLIENTS=[];
+const TOOL_GROUPS=['read','control','files','admin'];
+function groupChecks(prefix, selected){
+  return TOOL_GROUPS.map(g=>`<label style="display:inline-block;margin-right:12px"><input type="checkbox" id="${prefix}_${g}" ${selected.includes(g)?'checked':''} style="width:auto"> ${g}</label>`).join('');
 }
-async function createEnroll(){
-  const label=document.getElementById('enrollLabel').value;
-  const r=await api('/api/enrollment',{method:'POST',body:JSON.stringify({label})});
-  const out=document.getElementById('enrollOut'); out.classList.remove('hidden');
-  out.textContent='Mã đăng ký (chỉ hiện 1 lần này, đưa cho máy mới, hạn '+r.expires_in_seconds+' giây):\n'+r.token;
-  loadEnroll();
+function readGroups(prefix){ return TOOL_GROUPS.filter(g=>document.getElementById(prefix+'_'+g).checked); }
+function splitList(v){ return v.split(',').map(x=>x.trim()).filter(Boolean); }
+function editToken(id){
+  const t=TOKENS.find(x=>x.id===id); if(!t) return;
+  document.getElementById('tokEdit').innerHTML=
+    `<h3>Sửa quyền token: ${esc(t.name)}</h3>
+     <input id="tokEditName" value="${esc(t.name)}" placeholder="Tên Agent">
+     <input id="tokEditMachines" value="${esc(t.machines.join(','))}" placeholder="Máy được chạm: * hoặc machine_id, cách nhau bằng dấu phẩy">
+     <p>Nhóm tool: ${groupChecks('tokEditGroup', t.tool_groups)}</p>
+     <button class="primary" onclick="saveTokenEdit('${esc(t.id)}')">Lưu quyền mới</button>
+     <button onclick="document.getElementById('tokEdit').innerHTML=''">Hủy</button>
+     <p class="muted">Quyền mới có hiệu lực ngay, token cũ giữ nguyên.</p>
+     <p id="tokEditErr" style="color:#fca5a5"></p>`;
+}
+async function saveTokenEdit(id){
+  const body={name:document.getElementById('tokEditName').value,
+    machines:splitList(document.getElementById('tokEditMachines').value),
+    tool_groups:readGroups('tokEditGroup')};
+  try{
+    await api('/api/agent-tokens/'+id+'/update',{method:'POST',body:JSON.stringify(body)});
+    document.getElementById('tokEdit').innerHTML=''; loadTokens();
+  }catch(e){ document.getElementById('tokEditErr').textContent='Lỗi: '+e.message; }
+}
+function editOAuth(id){
+  const c=OAUTH_CLIENTS.find(x=>x.client_id===id); if(!c) return;
+  document.getElementById('oauthEdit').innerHTML=
+    `<h3>Sửa quyền OAuth client: ${esc(c.name)}</h3>
+     <input id="oauthEditName" value="${esc(c.name)}" placeholder="Tên client">
+     <input id="oauthEditMachines" value="${esc(c.machines.join(','))}" placeholder="Máy được chạm: * hoặc machine_id, cách nhau bằng dấu phẩy">
+     <p>Nhóm tool: ${groupChecks('oauthEditGroup', c.tool_groups)}</p>
+     <input id="oauthEditRedirects" value="${esc(c.redirect_uris.join(','))}" placeholder="Redirect URI, cách nhau bằng dấu phẩy">
+     <button class="primary" onclick="saveOAuthEdit('${esc(c.client_id)}')">Lưu quyền mới</button>
+     <button onclick="document.getElementById('oauthEdit').innerHTML=''">Hủy</button>
+     <p class="muted">Quyền mới có hiệu lực ngay cho cả token Gemini đang dùng, không cần đăng ký lại. Secret giữ nguyên.</p>
+     <p id="oauthEditErr" style="color:#fca5a5"></p>`;
+}
+async function saveOAuthEdit(id){
+  const body={name:document.getElementById('oauthEditName').value,
+    machines:splitList(document.getElementById('oauthEditMachines').value),
+    tool_groups:readGroups('oauthEditGroup'),
+    redirect_uris:splitList(document.getElementById('oauthEditRedirects').value)};
+  try{
+    await api('/api/oauth-clients/'+id+'/update',{method:'POST',body:JSON.stringify(body)});
+    document.getElementById('oauthEdit').innerHTML=''; loadOAuth();
+  }catch(e){ document.getElementById('oauthEditErr').textContent='Lỗi: '+e.message; }
 }
 async function loadTokens(){
-  try{ const d=await api('/api/agent-tokens');
+  try{ const d=await api('/api/agent-tokens'); TOKENS=d.tokens;
     document.getElementById('tokList').innerHTML='<table><tr><th>Tên</th><th>ID</th><th>Máy</th><th>Nhóm tool</th><th>Bật</th><th></th></tr>'+
     d.tokens.map(t=>`<tr><td>${esc(t.name)}</td><td><code>${esc(t.id)}</code></td><td>${esc(t.machines.join(','))}</td><td>${esc(t.tool_groups.join(','))}</td><td>${t.enabled?'có':'không'}</td>
-    <td><button onclick="tokAct('${esc(t.id)}','${t.enabled?'disable':'enable'}')">${t.enabled?'Tắt':'Bật'}</button>
+    <td><button onclick="editToken('${esc(t.id)}')">Sửa quyền</button>
+    <button onclick="tokAct('${esc(t.id)}','${t.enabled?'disable':'enable'}')">${t.enabled?'Tắt':'Bật'}</button>
     <button onclick="tokAct('${esc(t.id)}','delete')" class="danger">Xóa</button></td></tr>`).join('')+'</table>';
   }catch(e){}
 }
@@ -1380,19 +1928,141 @@ async function tokAct(id, action){
   if(action==='delete' && !confirm('Xóa token này?')) return;
   await api('/api/agent-tokens/'+id+'/'+action,{method:'POST',body:'{}'}); loadTokens();
 }
+async function loadOAuth(){
+  try{ const d=await api('/api/oauth-clients'); OAUTH_CLIENTS=d.clients;
+    document.getElementById('oauthEndpoints').textContent=
+      'MCP Server URL: '+d.mcp_url+'\nAuthorization URL: '+d.authorize_url+'\nToken URL: '+d.token_url+
+      '\nMetadata: '+d.metadata_url+'\nURL công khai: '+d.public_base_url;
+    document.getElementById('oauthBaseUrl').value=d.public_base_url;
+    document.getElementById('oauthList').innerHTML='<table><tr><th>Tên</th><th>Client ID</th><th>Loại</th><th>Máy</th><th>Nhóm tool</th><th>Bật</th><th></th></tr>'+
+    d.clients.map(c=>`<tr><td>${esc(c.name)}</td><td><code>${esc(c.client_id)}</code></td><td>${c.dynamic?'đăng ký động':'đăng ký tay'}</td><td>${esc(c.machines.join(',')||'(chọn lúc xác nhận)')}</td><td>${esc(c.tool_groups.join(',')||'(chọn lúc xác nhận)')}</td><td>${c.enabled?'có':'không'}</td>
+    <td><button onclick="editOAuth('${esc(c.client_id)}')">Sửa quyền</button>
+    <button onclick="oauthAct('${esc(c.client_id)}','${c.enabled?'disable':'enable'}')">${c.enabled?'Tắt':'Bật'}</button>
+    ${c.token_endpoint_auth_method!=='none'?`<button onclick="oauthAct('${esc(c.client_id)}','rotate-secret')">Xoay secret</button>`:''}
+    <button onclick="oauthAct('${esc(c.client_id)}','delete')" class="danger">Xóa</button></td></tr>`).join('')+'</table>';
+  }catch(e){}
+}
+async function createOAuthClient(){
+  const name=document.getElementById('oauthName').value||'gemini';
+  const machines=document.getElementById('oauthMachines').value.split(',').map(s=>s.trim()).filter(Boolean);
+  const groups=document.getElementById('oauthGroups').value.split(',').map(s=>s.trim()).filter(Boolean);
+  const redirects=document.getElementById('oauthRedirects').value.split(',').map(s=>s.trim()).filter(Boolean);
+  const r=await api('/api/oauth-clients',{method:'POST',body:JSON.stringify({name,machines,tool_groups:groups.length?groups:['read'],redirect_uris:redirects})});
+  const out=document.getElementById('oauthOut'); out.classList.remove('hidden');
+  out.textContent='OAuth client mới — client ID + secret (secret chỉ hiện 1 lần này, lưu lại ngay, dán vào Gemini):\nClient ID: '+r.client_id+'\nClient Secret: '+r.client_secret;
+  loadOAuth();
+}
+async function oauthAct(id, action){
+  if(action==='delete' && !confirm('Xóa OAuth client này? Token của nó sẽ hết hiệu lực ngay.')) return;
+  const r=await api('/api/oauth-clients/'+id+'/'+action,{method:'POST',body:'{}'});
+  if(action==='rotate-secret' && r.client_secret){
+    const out=document.getElementById('oauthOut'); out.classList.remove('hidden');
+    out.textContent='Secret mới (chỉ hiện 1 lần này, lưu lại ngay):\n'+r.client_secret;
+  }
+  loadOAuth();
+}
+async function saveOAuthBaseUrl(){
+  const url=document.getElementById('oauthBaseUrl').value;
+  const r=await api('/api/oauth-settings',{method:'POST',body:JSON.stringify({public_base_url:url})});
+  alert('Đã lưu URL công khai: '+r.public_base_url); loadOAuth();
+}
 async function loadConfig(){
   try{ const c=await api('/api/config');
     document.getElementById('configOut').textContent=JSON.stringify(c,null,2);
-    document.getElementById('ttlSeconds').value=c.enrollment_ttl_seconds;
-    const el=document.getElementById('enrollTtlNote'); if(el) el.textContent='Hạn mã đăng ký hiện tại: '+c.enrollment_ttl_seconds+' giây.';
     loadPackages();
   }catch(e){}
 }
-async function setTtl(){
-  const seconds=parseInt(document.getElementById('ttlSeconds').value,10);
-  const msg=document.getElementById('configMsg');
-  try{ const r=await api('/api/config/enrollment-ttl',{method:'POST',body:JSON.stringify({seconds})}); msg.style.color='#22c55e'; msg.textContent='Đã đổi hạn mã đăng ký: '+r.enrollment_ttl_seconds+' giây.'; loadConfig(); }
-  catch(e){ msg.style.color='#fca5a5'; msg.textContent='Lỗi: '+e.message; }
+// ----- Tab Quản lý Server + Tải về (port từ live 1.2.3) -----
+async function loadServerInfo(){
+  const el=document.getElementById('serverInfo'); if(!el) return;
+  try{ const c=await api('/api/config');
+    el.textContent='Phiên bản '+c.version+' • Thư mục dữ liệu: '+c.data_dir+' • Máy: '+c.machines_total+' (online '+c.machines_online+', chờ duyệt '+c.machines_pending+') • Uptime: '+Math.floor(c.uptime_seconds/60)+' phút.';
+  }catch(e){ el.textContent='Lỗi tải thông tin Server: '+e.message; }
+}
+function fmtSize(n){ if(n==null) return '—'; if(n<1024) return n+' B'; if(n<1024*1024) return (n/1024).toFixed(1)+' KB'; return (n/1024/1024).toFixed(1)+' MB'; }
+function dlCard(title, sub, file){
+  if(!file) return `<div class="card"><h3>${title}</h3><p class="muted">${sub}</p><p class="muted">Chưa có file.</p></div>`;
+  const label=file.version?('Phiên bản <b>'+esc(file.version)+'</b> • '):'';
+  return `<div class="card"><h3>${title}</h3><p class="muted">${sub}</p>
+  <p>${label}File: <code>${esc(file.filename||file.name)}</code> • ${fmtSize(file.size)}<br>SHA-256: <code>${esc(file.sha256||'')}</code>${file.note?'<br>Ghi chú: '+esc(file.note):''}</p>
+  <button class="primary" onclick="window.location='${esc(file.download_url)}'">Tải về</button></div>`;
+}
+async function loadDownloads(){
+  const el=document.getElementById('dlBody'); if(!el) return;
+  try{
+    const d=await api('/api/downloads');
+    const insts=d.installers||[];
+    const byKind=k=>insts.filter(i=>i.kind===k);
+    const instCard=(list,title,sub)=>{
+      if(!list.length) return `<div class="card"><h3>${title}</h3><p class="muted">${sub}</p><p class="muted">Chưa có file — upload ở dưới sau khi build xong.</p></div>`;
+      return list.map(f=>`<div class="card"><h3>${title} — ${esc(f.name)}</h3><p class="muted">${sub}</p>
+      <p>File: <code>${esc(f.name)}</code> • ${fmtSize(f.size)}<br>SHA-256: <code>${esc(f.sha256||'')}</code>${f.note?'<br>Ghi chú: '+esc(f.note):''}</p>
+      <button class="primary" onclick="window.location='${esc(f.download_url)}'">Tải về</button>
+      <button onclick="deleteInstaller('${esc(f.name)}')" class="danger">Xóa</button></div>`).join('');
+    };
+    el.innerHTML =
+      dlCard('Android — MangoClient APK','App Android, cài trực tiếp trên điện thoại.', d.android) +
+      instCard(byKind('client'),'Client Windows','File cài đặt Setup .exe cho máy Windows (bản chuẩn và bản CustomHost).') +
+      dlCard('Windows — Gói client (nâng cấp)','Gói .zip dùng để nâng cấp máy đã cài (không phải file cài đặt mới).', d.windows_package) +
+      instCard(byKind('server'),'Server','File cài đặt Server (.exe / .zip).') +
+      instCard(byKind('other'),'File khác','');
+  }catch(e){ el.innerHTML='<p class="muted">Lỗi tải danh sách: '+esc(e.message)+'</p>'; }
+}
+async function uploadInstaller(){
+  const file=document.getElementById('instFile').files[0];
+  const msg=document.getElementById('instMsg');
+  if(!file){ msg.style.color='#fca5a5'; msg.textContent='Chọn file .exe / .zip / .apk trước.'; return; }
+  const fd=new FormData();
+  fd.append('kind',document.getElementById('instKind').value);
+  fd.append('note',document.getElementById('instNote').value);
+  fd.append('file',file);
+  try{
+    const r=await fetch('/api/installers',{method:'POST',headers:{'X-CSRF-Token': CSRF||readCsrfCookie()},body:fd});
+    const t=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(t.error||('HTTP '+r.status));
+    msg.style.color='#22c55e'; msg.textContent='Đã upload '+t.installer.name+'.'; loadDownloads();
+  }catch(e){ msg.style.color='#fca5a5'; msg.textContent='Lỗi: '+e.message; }
+}
+async function deleteInstaller(name){
+  if(!confirm('Xóa file cài đặt '+name+'?')) return;
+  try{ await api('/api/installers/'+encodeURIComponent(name),{method:'DELETE'}); loadDownloads(); }
+  catch(e){ alert('Lỗi: '+e.message); }
+}
+function downloadRegistryBackup(){ window.location='/api/backup/registry'; }
+async function restoreRegistry(){
+  const f=document.getElementById('restoreFile').files[0];
+  const msg=document.getElementById('restoreMsg');
+  if(!f){ msg.style.color='#fca5a5'; msg.textContent='Chọn file registry.json trước.'; return; }
+  if(!confirm('Sẽ thay toàn bộ danh sách máy bằng file này. Registry hiện tại sẽ được sao lưu trước.')) return;
+  const fd=new FormData(); fd.append('file',f);
+  try{
+    const r=await fetch('/api/server/registry/restore',{method:'POST',headers:{'X-CSRF-Token': CSRF||readCsrfCookie()},body:fd});
+    const t=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(t.error||('HTTP '+r.status));
+    msg.style.color='#22c55e';
+    msg.textContent='Đã khôi phục '+t.restored_count+' máy. File sao lưu: '+t.backup_file+'.';
+    loadOverview();
+  }catch(e){ msg.style.color='#fca5a5'; msg.textContent='Lỗi: '+e.message; }
+}
+async function restartServer(){
+  if(!confirm('Khởi động lại Server ngay? Các máy sẽ tự nối lại sau ~15 giây.')) return;
+  const msg=document.getElementById('restartMsg');
+  try{
+    await api('/api/server/restart',{method:'POST',body:'{}'});
+    msg.style.color='#22c55e';
+    msg.textContent='Server đang khởi động lại, chờ ~15 giây rồi trang sẽ tự tải lại.';
+    setTimeout(()=>location.reload(), 15000);
+  }catch(e){ msg.style.color='#fca5a5'; msg.textContent='Lỗi: '+e.message; }
+}
+async function loadServerLogs(){
+  const out=document.getElementById('serverLogOut');
+  if(!out) return;
+  const n=document.getElementById('logLines').value;
+  try{
+    const d=await api('/api/server/logs?lines='+encodeURIComponent(n));
+    if(!d.exists){ out.textContent='Không tìm thấy file log: '+d.path; return; }
+    out.textContent=(d.lines||[]).join('\n')||'(Không có log)';
+  }catch(e){ out.textContent='Lỗi: '+e.message; }
 }
 async function changePassword(){
   const cur=document.getElementById('pwCurrent').value;
