@@ -3,6 +3,32 @@
 All notable changes to Mango Server and Mango Client are documented here.
 Versions follow the pair `Server x.y.z + Client a.b.c`.
 
+## Client Win 2.2.4 — 2026-12-17 — Sửa gốc lỗi ACL installer (file con DACL rỗng)
+
+- **Lỗi 2.2.3 trên máy thật (DESKTOP-NFBO03M):** installer báo xong
+  nhưng Task `MangoClient` (SYSTEM, `pythonw.exe`) trả
+  `LastTaskResult=2147942405` (0x80070005 Access denied), client không
+  enroll. Nguyên nhân: bước siết ACL chạy `icacls ... /grant:r
+  "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" /T` làm các **file
+  con** (vd `C:\MangoClient\python\pythonw.exe`) có DACL rỗng, dù thư
+  mục gốc đúng. Đã tái hiện đúng lỗi trên PC1.
+- **Sửa gốc:** bước siết ACL chỉ siết thư mục gốc (không `/T`), rồi
+  reset các mục con (`icacls "C:\MangoClient\*" /reset /T /C`) để thừa
+  kế lại từ gốc, và kiểm chứng ACL file mẫu (`python\pythonw.exe`,
+  không có thì `run_client.py`) phải chứa SYSTEM; không chứa thì cảnh
+  báo rõ kèm lệnh sửa tay. Không reset chính thư mục gốc vì lệnh đó
+  reset cả gốc về thừa kế từ thư mục cha, gỡ luôn siết ACL gốc (đã
+  kiểm chứng trên PC1).
+- **Không còn báo xong giả:** bước 7 kiểm tra `LastTaskResult`; nếu
+  `2147942405` hoặc không có `client.log` thì tổng kết báo **cài chưa
+  hoàn tất** kèm lỗi + lệnh sửa tay + chạy lại Task, và exit 1 để GUI
+  Setup báo lỗi thay vì báo xong.
+- Giữ nguyên các sửa 2.2.3: ô nhập Server hostname/cổng ở mọi bản,
+  chặn host ví dụ (`*.example.com`, `your-server.*`), mật khẩu GUI qua
+  biến môi trường `MANGO_GUI_PASSWORD` không lên command line, bước 8
+  không giết cài đặt, cài đè khác host thì xoá danh tính enroll lại.
+- Server giữ nguyên 1.3.2; Mac 2.2.4 / Linux 2.2.3 không đổi.
+
 ## Client Win 2.2.3 — 2026-12-17 — Sửa installer không có ô nhập Server hostname
 
 - **Ô nhập Server hostname/cổng ở mọi bản Windows** (chuẩn, CustomHost,

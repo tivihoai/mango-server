@@ -1,23 +1,23 @@
-﻿﻿# Build MangoClient-Setup-2.2.3.exe - CHAY TREN WINDOWS (PC1 hoac may build).
+﻿# Build MangoClient-Setup-2.2.4.exe - CHAY TREN WINDOWS (PC1 hoac may build).
 # Cach chay (mo PowerShell tai thu muc client-setup-2.0, quyen thuong la du):
 #   powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1
 #   powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -CustomHost
 #   powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -MangoMCPZip "C:\MangoMCP-Package\MangoMCP-0.14.2-win64-full.zip"
 #
 # Lam 3 viec:
-#  1. Dong goi client 2.2.3 (thu muc client-2.0/client/ + install_client.ps1 +
-#     uninstall_client.ps1) thanh MangoClient-2.2.3.zip (loai __pycache__).
+#  1. Dong goi client 2.2.4 (thu muc client-2.0/client/ + install_client.ps1 +
+#     uninstall_client.ps1) thanh MangoClient-2.2.4.zip (loai __pycache__).
 #  2. Bien dich MangoClientSetup.cs bang csc.exe (.NET Framework 4.0), nhung 2 zip
 #     lam resource (MangoMCPFull.zip + MangoClient.zip). Goi MangoMCP Full chi
 #     dung de lay thu muc python lam runtime + bin/agent-desktop.exe va
 #     app/MangoOverlay.exe (KHONG cai MangoMCP).
-#  3. Xuat MangoClient-Setup-2.2.3.exe + in SHA-256 de kiem chung.
+#  3. Xuat MangoClient-Setup-2.2.4.exe + in SHA-256 de kiem chung.
 #
 # 2.2.3: MOI ban deu co o nhap Server host/cong (ban chuan 2.2.2 khong co
 # o nhap va lang le dung host vi du nen may khong enroll duoc).
-# -CustomHost: exe MangoClient-Setup-2.2.3-CustomHost.exe (hanh vi nhu ban
+# -CustomHost: exe MangoClient-Setup-2.2.4-CustomHost.exe (hanh vi nhu ban
 # chuan, giu ten file cu). -PreconfiguredHost <host>: ban NOI BO dien san
-# host, exe MangoClient-Setup-2.2.3-Preconfigured.exe, KHONG dua len GitHub.
+# host, exe MangoClient-Setup-2.2.4-Preconfigured.exe, KHONG dua len GitHub.
 #
 # ENCODING GUARD (2.1.8, sau dieu tra INVESTIGATION-215-217.md): file
 # install_client.ps1 nhung trong exe 2.1.5/2.1.6/2.1.7 bi gap doi CR
@@ -43,7 +43,7 @@
 param(
     [string]$MangoMCPZip = "",
     [string]$OutDir = "",
-    [string]$Version = "2.2.3",
+    [string]$Version = "2.2.4",
     [switch]$CustomHost,
     [string]$PreconfiguredHost = ""
 )
@@ -107,7 +107,19 @@ function Assert-VersionMatch {
         throw "VERSION_GUARD FAIL: install_client.ps1 co `$clientVersion fallback khac $Version. Hay dong bo roi build lai."
     }
     if ($csText -notmatch "_hostBox" -or $csText -notmatch "EmbeddedHost") {
-        throw "VERSION_GUARD FAIL: MangoClientSetup.cs thieu o nhap Server hostname (_hostBox/EmbeddedHost) - ban 2.2.3 bat buoc co o nhap host o moi ban."
+        throw "VERSION_GUARD FAIL: MangoClientSetup.cs thieu o nhap Server hostname (_hostBox/EmbeddedHost) - tu 2.2.3 bat buoc co o nhap host o moi ban."
+    }
+    # ACL GUARD (2.2.4): install_client.ps1 khong duoc siet ACL kem /T
+    # (lam file con DACL rong), phai reset cac muc con thua ke tu goc va
+    # phai bat LastTaskResult 2147942405 o buoc 7.
+    if ($installText -match 'icacls \$InstallDir /inheritance:r[^\r\n]*/T') {
+        throw "ACL_GUARD FAIL: install_client.ps1 siet ACL thu muc goc kem /T - file con se co DACL rong, SYSTEM khong chay duoc pythonw.exe (loi 2.2.3). Chi siet goc (khong /T) roi reset cac muc con."
+    }
+    if ($installText -notmatch [regex]::Escape('icacls "$InstallDir\*" /reset /T /C')) {
+        throw 'ACL_GUARD FAIL: install_client.ps1 thieu lenh reset ACL cac muc con de thua ke tu goc.'
+    }
+    if ($installText -notmatch '2147942405') {
+        throw "ACL_GUARD FAIL: install_client.ps1 khong bat LastTaskResult 2147942405 o buoc 7 - cai that bai se bao XONG gia."
     }
     if ($csText -match '\-GuiPassword') {
         throw "SECURITY_GUARD FAIL: MangoClientSetup.cs con truyen -GuiPassword qua command line (lo mat khau trong transcript). Phai truyen qua bien moi truong MANGO_GUI_PASSWORD."
@@ -278,7 +290,7 @@ if ($PreconfiguredHost) {
     }
     Write-Host "Preconfigured OK: exe dien san host (noi bo, khong dua len GitHub)."
 } else {
-    foreach ($bad in @("your-server.example.com", "example.com", "__MANGO_PRECONFIGURED_HOST__")) {
+    foreach ($bad in @("your-server.example.com", "mango.example.com", "__MANGO_PRECONFIGURED_HOST__")) {
         if ($exeAscii.Contains($bad) -or $exeUtf16.Contains($bad)) {
             throw "PUBLIC_GUARD FAIL: exe public con chua chuoi '$bad'. KHONG phat hanh exe nay."
         }
