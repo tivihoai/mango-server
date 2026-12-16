@@ -22,14 +22,13 @@ Bảo mật 2.2.1:
   D-Bus, không có `secret-tool`), client tự rơi về lưu plaintext
   trong server-client.json — file này được chmod 600 (chỉ user đọc
   được) — kèm cảnh báo rõ ràng; vẫn chạy được, chỉ kém an toàn hơn.
-- Scope mặc định THU HẸP (40 tool): nhóm `read` (chỉ đọc) + một số
-  tool `control` thật sự cần để điều khiển máy từ xa. Các tool nguy
-  hiểm (powershell, run_command, registry_set, user_add, ghi/xóa file,
-  quản trị) KHÔNG có trong mặc định — chủ máy bật tay khi cần (sửa
-  server-client.json hoặc đặt scope trên dashboard). Máy cũ đã cài
-  giữ nguyên scope cũ trong file của nó; muốn thu hẹp thì đặt scope
-  trên dashboard hoặc xóa `server_allowed_tools` khỏi file rồi chạy
-  lại client.
+- Scope mặc định FULL Linux (59 tool, Server 1.3.3): toàn bộ tool
+  Linux thật sự chạy được, gồm run_command và ghi/xóa file (xem
+  DEFAULT_ALLOWED_TOOLS). Máy pending không gọi được tool nào cho
+  tới khi admin duyệt trên dashboard; lúc duyệt Server gán
+  desired_scope theo profile (Full mặc định / Restricted) ghi đè
+  scope trong file này. Máy cũ đã cài giữ nguyên scope cũ trong
+  file của nó cho tới khi được duyệt lại / đặt scope trên dashboard.
 - `use_tls=false` chỉ cho phép với host localhost/IP LAN. Host public
   mà tắt TLS thì client từ chối nối (secret sẽ đi plaintext).
 """
@@ -54,101 +53,46 @@ except Exception:  # mangoengine chua co secretstore — chay kieu cu
         return value, False
 
 
-# Scope mặc định 2.2.1: 62 tool (34 read + 28 control).
+# Scope mặc định FULL Linux (Server 1.3.3): 59 tool — toàn bộ tool
+# Linux thật sự chạy được trong 100 tool Server biết. Loại 41 tool:
+# - 21 tool desktop_* (cần agent-desktop.exe, chỉ có trên Windows).
+# - Stub PLATFORM_UNSUPPORTED trên Linux: powershell (dùng
+#   run_command), set_busy_overlay, registry_get/set (dùng
+#   run_command + gsettings), ui_click/ui_set_text/ui_get_text/
+#   find_controls/click_control/set_control_text/get_control_text/
+#   click_label/multi_click (UI automation sâu chưa có trên Linux),
+#   auto_logon_enable/disable, user_add/user_remove/
+#   user_set_default, switch_user (quản trị tài khoản — không làm
+#   từ xa qua Mango; config_set_user_password cũng không mở).
+# - tunnel_info (Shell Tunnel đã gỡ từ 2.2.1; giống bản macOS).
 #
-# Nhóm `read` (34 tool, giữ HẾT — chỉ đọc, không đổi trạng thái máy;
-#   tunnel_info đã gỡ cùng Shell Tunnel):
-#   xem trạng thái máy, thông số, tiến trình, cửa sổ, màn hình, file
-#   (chỉ đọc), clipboard (chỉ đọc), cây UI (chỉ đọc), danh sách user.
-#
-# Nhóm `control` (28 tool, chỉ giữ những cái thật sự cần để ĐIỀU KHIỂN
-# máy từ xa — chuột/bàn phím/mở app/quản lý cửa sổ):
-#   - Chuột/bàn phím cơ bản: mouse_click, mouse_move, mouse_scroll,
-#     keyboard_type, keyboard_hotkey, send_keys, scroll_at.
-#   - Bản desktop-automation tương ứng (dashboard/agent dùng):
-#     desktop_click, desktop_double_click, desktop_right_click,
-#     desktop_type, desktop_press, desktop_scroll.
-#   - Mở app/file: open_path, desktop_launch, launch_application,
-#     activate_or_launch.
-#   - Quản lý cửa sổ: focus_window, desktop_focus_window, close_window,
-#     set_window_state, wait_for_window, desktop_wait.
-#   - Dán chữ: clipboard_set_text, desktop_clipboard_set.
-#   - Nhìn/hiện thông báo: snapshot, notify_on_screen, set_busy_overlay.
-#
-# KHÔNG có trong mặc định (bật tay khi cần, và chỉ khi thật sự cần):
-#   - powershell, run_command (chạy lệnh tùy ý = RCE).
-#   - kill_process, terminate_process (diệt tiến trình).
-#   - write_text_file, copy_file, move_file, delete_file (ghi/xóa file).
-#   - registry_get, registry_set, control_login, control_logout,
-#     user_add, user_remove, user_set_default, switch_user,
-#     auto_logon_enable, auto_logon_disable, config_set_user_password
-#     (quản trị máy / tài khoản / mật khẩu).
-#   - UI automation sâu: ui_click, ui_set_text, set_control_text,
-#     click_control, click_label, multi_click, mouse_drag, mouse_path,
-#     desktop_set_value, desktop_clear, desktop_select, desktop_toggle,
-#     input_sequence, wait_for_pixel, set_display_resolution.
-#   - run_workflow, save_workflow, run_saved_workflow, delete_workflow
-#     (chạy/lưu workflow tự động).
-#   - tunnel_info (Shell Tunnel đã gỡ khỏi Client 2.x).
-# Scope mac dinh Linux 2.2.3: 40 tool (23 read + 17 control) — CHI
-# NHUNG TOOL LINUX THAT SU CHAY DUOC. So voi scope Windows (62 tool),
-# da LOAI:
-# - 17 tool desktop_* (can agent-desktop.exe, chi co tren Windows).
-# - find_text_on_screen, read_window_text (can tesseract; chua cai san
-#   tren Ubuntu — cai bang `sudo apt install tesseract` roi bat tay tren
-#   dashboard neu can).
-# - set_busy_overlay (MangoOverlay.exe, chi co tren Windows).
-# - ui_get_text (click/doc UI theo ten chua ho tro; dung ui_find).
-# - auto_logon_status (can doc cau hinh GDM, chua on dinh).
-#
-# Nhom `read` (23 tool, giu HET tool doc that su chay duoc):
-#   xem trang thai may, thong so, tien trinh, cua so, man hinh, file
-#   (chi doc), clipboard (chi doc), cay UI (chi doc, X11), danh sach user.
-#
-# Nhom `control` (17 tool, chi giu nhung cai that su can de DIEU KHIEN
-# may tu xa — chuot/ban phim/mo app/quan ly cua so):
-#   - Chuot/ban phim co ban: mouse_click, mouse_move, mouse_scroll,
-#     keyboard_type, keyboard_hotkey, send_keys, scroll_at.
-#   - Mo app/file: open_path, launch_application, activate_or_launch.
-#   - Quan ly cua so: focus_window, close_window, set_window_state,
-#     wait_for_window.
-#   - Dan chu: clipboard_set_text. Nhin/hien thong bao: snapshot,
-#     notify_on_screen. Chum hanh dong: input_sequence.
-#
-# KHONG co trong mac dinh (bat tay khi can, va chi khi that su can) —
-# giong ban Windows/macOS:
-#   - powershell, run_command (chay lenh tuy y = RCE).
-#   - kill_process, terminate_process (diet tien trinh).
-#   - write_text_file, copy_file, move_file, delete_file (ghi/xoa file).
-#   - registry_get, registry_set, control_login, control_logout,
-#     user_add, user_remove, user_set_default, switch_user,
-#     auto_logon_enable, auto_logon_disable, config_set_user_password
-#     (quan tri may / tai khoan / mat khau — hau het la stub tren Linux).
-#   - UI automation sau: ui_click, ui_set_text, find_controls,
-#     click_control, set_control_text, get_control_text, click_label,
-#     multi_click, mouse_drag, mouse_path, set_display_resolution
-#     (chua ho tro tren Linux; mouse_drag/mouse_path that ra chay duoc
-#     nhung chua dua vao mac dinh de dong bo voi ban Windows/macOS).
-#   - run_workflow, save_workflow, run_saved_workflow, delete_workflow
-#     (chay/luu workflow tu dong).
-# Luu y Linux: chuot/ban phim/cua so can phien X11 (xdotool/wmctrl);
-# tren Wayland, xdotool chi dieu khien duoc app XWayland (xem
-# README-linux.md). screenshot can gnome-screenshot/scrot/grim/import;
-# clipboard can xclip/xsel (X11) hoac wl-clipboard (Wayland).
+# Trước 1.3.3 mặc định thu hẹp 40 tool. Nay gồm cả run_command
+# (RCE), ghi/xóa file, kill_process, workflow, mouse_drag/mouse_path,
+# set_display_resolution (xrandr), find_text_on_screen/
+# read_window_text (cần tesseract — thiếu thì báo lỗi rõ ràng),
+# auto_logon_status (chỉ đọc), control_login/control_logout.
+# Máy pending vẫn không gọi được tool nào cho tới khi admin duyệt
+# trên dashboard; lúc duyệt Server gán desired_scope theo profile
+# (Full mặc định / Restricted 62 tool) ghi đè scope trong file này.
+# Chuột/bàn phím/cửa sổ cần phiên X11 (xdotool/wmctrl); trên
+# Wayland chỉ điều khiển được app XWayland (xem README-linux.md).
 DEFAULT_ALLOWED_TOOLS = [
-    # read (23)
-    "clipboard_get_text", "control_status", "count_color_on_screen",
-    "display_inventory", "find_color_on_screen", "get_pixel_color",
+    "activate_or_launch", "auto_logon_status", "clipboard_get_text",
+    "clipboard_set_text", "close_window", "control_login",
+    "control_logout", "control_status", "copy_file",
+    "count_color_on_screen", "delete_file", "delete_workflow",
+    "display_inventory", "find_color_on_screen", "find_text_on_screen",
+    "focus_window", "get_pixel_color", "input_sequence", "keyboard_hotkey",
+    "keyboard_type", "kill_process", "launch_application",
     "list_directory", "list_processes", "list_windows", "list_workflows",
-    "lock_status", "mango_status", "read_text_file", "screenshot",
-    "screen_preview", "search_files", "stat_file", "system_info",
-    "ui_find", "ui_tree", "user_list", "snapshot", "wait_for_pixel",
-    # control co ban (17)
-    "activate_or_launch", "clipboard_set_text", "close_window",
-    "focus_window", "keyboard_hotkey", "keyboard_type",
-    "launch_application", "mouse_click", "mouse_move", "mouse_scroll",
-    "notify_on_screen", "open_path", "scroll_at", "send_keys",
-    "set_window_state", "input_sequence", "wait_for_window",
+    "lock_status", "mango_status", "mouse_click", "mouse_drag",
+    "mouse_move", "mouse_path", "mouse_scroll", "move_file",
+    "notify_on_screen", "open_path", "read_text_file", "read_window_text",
+    "run_command", "run_saved_workflow", "run_workflow", "save_workflow",
+    "screen_preview", "screenshot", "scroll_at", "search_files",
+    "send_keys", "set_display_resolution", "set_window_state", "snapshot",
+    "stat_file", "system_info", "terminate_process", "ui_find", "ui_tree",
+    "user_list", "wait_for_pixel", "wait_for_window", "write_text_file",
 ]
 # Secret máy xoay định kỳ (2.2.1): client tự xin secret mới khi secret
 # hiện tại quá 90 ngày, hoặc khi Server báo rotation_required.

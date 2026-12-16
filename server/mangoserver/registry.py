@@ -13,6 +13,9 @@ cột # để gọi máy theo số (vd "máy 7" = PC1).
 Trạng thái (status):
 - "pending"  : mới enroll, CHỜ SẾP DUYỆT (mặc định theo thiết kế).
 - "approved" : Quản trị viên đã duyệt, được điều khiển qua machine_call.
+  Lúc duyệt (1.3.3) Server gán desired_scope theo scope_profile:
+  mặc định "full" (toàn bộ tool), admin chọn "restricted" thì scope
+  thu hẹp 62 tool cũ. Pending không gọi được tool nào.
 - "rejected" : Quản trị viên từ chối (máy lạ). Không được điều khiển.
 - "revoked"  : đã thu hồi credential. Máy đó nối lại sẽ bị từ chối.
 
@@ -23,6 +26,7 @@ lưu riêng.
 import time
 
 from .security import hash_matches, sha256
+from .toolgroups import DEFAULT_SCOPE_PROFILE, scope_for_profile
 
 HEARTBEAT_TIMEOUT_SECONDS = 90  # quá 90s không heartbeat => offline
 # Secret cũ vẫn dùng được trong 24h sau khi xoay, để máy đang chạy
@@ -110,6 +114,10 @@ class Registry:
             "client_version": "",
             "reported_tools": [],
             "desired_scope": None,
+            # Field 1.3.3: profile scope gán lúc duyệt ("full" mặc
+            # định / "restricted"; "custom" khi admin đặt scope tay;
+            # None = chưa duyệt, chưa có quyền gọi tool nào).
+            "scope_profile": None,
             "target_version": None,
             "upgrade_status": "",
             "upgrade_status_at": 0,
@@ -220,6 +228,8 @@ class Registry:
         if not rec:
             return False
         rec["desired_scope"] = [t.strip() for t in scope]
+        # Đặt scope tay (1.3.3): không còn đúng profile nào nữa.
+        rec["scope_profile"] = "custom"
         self.store.save()
         return True
 
@@ -268,11 +278,30 @@ class Registry:
         self.store.save()
         return rec
 
-    def set_status(self, machine_id: str, status: str, by: str = "") -> bool:
+    def set_status(self, machine_id: str, status: str, by: str = "",
+                   scope_profile: str = None) -> bool:
         """Đổi trạng thái máy: pending/approved/rejected/revoked.
-        Chỉ dashboard/CLI (quản trị) được gọi, không phải máy tự đổi."""
+        Chỉ dashboard/CLI (quản trị) được gọi, không phải máy tự đổi.
+
+        Duyệt máy (1.3.3): gán desired_scope theo scope_profile —
+        mặc định "full" (toàn bộ tool) khi không truyền profile,
+        "restricted" = scope thu hẹp 62 tool cũ. Profile lạ ->
+        ValueError (dashboard trả 400), máy giữ nguyên trạng thái.
+        Từ chối/thu hồi không đụng scope đã gán."""
         if status not in ("pending", "approved", "rejected", "revoked"):
             return False
+        scope = None
+        if status == "approved":
+            scope = scope_for_profile(scope_profile)
+            if scope is None:
+                raise ValueError(
+                    f"scope_profile khong hop le: {scope_profile!r} "
+                    "(chi 'full' hoac 'restricted')")
+        elif scope_profile not in (None, "") \
+                and scope_for_profile(scope_profile) is None:
+            raise ValueError(
+                f"scope_profile khong hop le: {scope_profile!r} "
+                "(chi 'full' hoac 'restricted')")
         rec = self._machines().get(machine_id)
         if not rec:
             return False
@@ -280,6 +309,8 @@ class Registry:
         if status == "approved":
             rec["approved_by"] = by or "admin"
             rec["approved_at"] = _now()
+            rec["scope_profile"] = scope_profile or DEFAULT_SCOPE_PROFILE
+            rec["desired_scope"] = scope
         self.store.save()
         return True
 
@@ -391,6 +422,9 @@ class Registry:
             "client_version": rec.get("client_version", ""),
             "reported_tools": list(rec.get("reported_tools") or []),
             "desired_scope": rec.get("desired_scope"),
+            # Field 1.3.3: profile scope lúc duyệt (full/restricted/
+            # custom; None = chưa duyệt).
+            "scope_profile": rec.get("scope_profile"),
             "target_version": rec.get("target_version"),
             "upgrade_status": rec.get("upgrade_status", ""),
             "upgrade_status_at": rec.get("upgrade_status_at", 0),

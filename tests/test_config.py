@@ -37,7 +37,7 @@ class TestConfigApi(unittest.TestCase):
         r = client.get("/api/config")
         self.assertEqual(r.status_code, 200)
         body = r.json()
-        self.assertEqual(body["version"], "1.3.2")
+        self.assertEqual(body["version"], "1.3.3")
         self.assertEqual(body["host"], "127.0.0.1")
         self.assertEqual(body["port"], 8443)
         self.assertEqual(body["data_dir"], tmp)

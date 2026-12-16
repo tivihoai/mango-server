@@ -110,20 +110,26 @@ class TestTlsEnforcement(unittest.TestCase):
         self.assertTrue(cfg.server_ws_url.startswith("wss://"))
 
 
-class TestNarrowedScope(unittest.TestCase):
-    def test_default_scope_is_62(self):
-        self.assertEqual(len(DEFAULT_ALLOWED_TOOLS), 62)
-        self.assertEqual(len(set(DEFAULT_ALLOWED_TOOLS)), 62)
+class TestFullScope(unittest.TestCase):
+    # Server 1.3.3: scope mac dinh FULL 100 tool (duyet may moi la
+    # cong; pending khong goi duoc tool nao). Profile Restricted 62
+    # tool nam phia Server (toolgroups.RESTRICTED_SCOPE).
+    def test_default_scope_is_100(self):
+        self.assertEqual(len(DEFAULT_ALLOWED_TOOLS), 100)
+        self.assertEqual(len(set(DEFAULT_ALLOWED_TOOLS)), 100)
 
-    def test_dangerous_tools_not_in_default(self):
+    def test_full_tools_in_default(self):
         for tool in ("powershell", "run_command", "registry_set",
                      "registry_get", "control_login", "control_logout",
                      "user_add", "user_remove", "switch_user",
                      "auto_logon_enable", "auto_logon_disable",
-                     "config_set_user_password", "write_text_file",
-                     "copy_file", "move_file", "delete_file",
-                     "kill_process", "terminate_process", "tunnel_info"):
-            self.assertNotIn(tool, DEFAULT_ALLOWED_TOOLS)
+                     "write_text_file", "copy_file", "move_file",
+                     "delete_file", "kill_process", "terminate_process",
+                     "tunnel_info"):
+            self.assertIn(tool, DEFAULT_ALLOWED_TOOLS)
+        # config_set_user_password khong thuoc 100 tool Server biet.
+        self.assertNotIn("config_set_user_password",
+                         DEFAULT_ALLOWED_TOOLS)
 
     def test_basic_remote_control_kept(self):
         for tool in ("mango_status", "screenshot", "system_info",

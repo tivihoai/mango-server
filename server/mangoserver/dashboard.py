@@ -12,7 +12,9 @@ Dashboard cho Quản trị viên:
   gửi 1 lệnh tool, gửi lệnh quản trị (disconnect/status).
 - Duyệt/từ chối máy mới: từ 1.3.2 máy cài client xong tự enroll
   KHÔNG cần mã đăng ký và nằm ở trạng thái chờ duyệt (pending) —
-  quản trị viên duyệt trên dashboard thì mới điều khiển được. Token
+  quản trị viên duyệt trên dashboard thì mới điều khiển được. Từ
+  1.3.3 duyệt máy gán scope mặc định Full (toàn bộ tool); admin có
+  thể chọn Restricted (62 tool thu hẹp) ngay ở nút Duyệt. Token
   Agent và OAuth client (1.3.0, cho Gemini/MCP client chuẩn).
 - Quản lý Server (1.3.0, port từ live 1.2.3): sao lưu/khôi phục registry,
   khởi động lại Server, xem log Server; trang Tải về: tải file cài đặt
@@ -282,15 +284,48 @@ def make_dashboard_routes():
         if action in ("approve", "reject", "revoke"):
             status = {"approve": "approved", "reject": "rejected",
                       "revoke": "revoked"}[action]
-            ok = st.registry.set_status(machine_id, status, by="admin")
+            # 1.3.3: duyệt máy nhận body tùy chọn
+            # {"scope_profile": "full"|"restricted"} — không gửi thì
+            # mặc định "full" (toàn bộ tool). Profile lạ -> 400,
+            # máy giữ nguyên trạng thái pending.
+            try:
+                body = await request.json()
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            profile = body.get("scope_profile") or None
+            if action == "approve" and profile is not None \
+                    and (not isinstance(profile, str)
+                         or profile not in toolgroups.SCOPE_PROFILES):
+                return _json_err(
+                    "scope_profile khong hop le (chi 'full' hoac "
+                    "'restricted')", 400)
+            try:
+                ok = st.registry.set_status(
+                    machine_id, status, by="admin",
+                    scope_profile=profile if action == "approve" else None)
+            except ValueError as exc:
+                return _json_err(str(exc), 400)
             if not ok:
                 return _json_err("Khong tim thay may", 404)
             if action == "revoke":
                 await st.hub.send_admin(machine_id, "disconnect",
                                         "Credential da bi thu hoi")
+            rec = st.registry.get(machine_id)
+            extra = {}
+            if action == "approve":
+                # Gửi scope mới cho máy đang online áp dụng ngay;
+                # máy offline nhận qua heartbeat_ack khi nối lại.
+                desired = list(rec.get("desired_scope") or [])
+                sent = await st.hub.send_apply_scope(machine_id, desired)
+                extra = {"scope_profile": rec.get("scope_profile"),
+                         "scope_count": len(desired),
+                         "sent_to_machine": sent}
             st.audit.append(f"dashboard.machine_{action}", actor="admin",
-                            machine_id=machine_id, ok=True)
-            return _json_ok({"ok": True, "machine": st.registry.public(st.registry.get(machine_id))})
+                            machine_id=machine_id, ok=True, **extra)
+            return _json_ok({"ok": True,
+                             "machine": st.registry.public(rec), **extra})
         if action == "delete":
             ok = st.registry.delete(machine_id)
             if not ok:
@@ -1727,7 +1762,7 @@ function renderTable(){
       const ping=m.ping_ms===null||m.ping_ms===undefined?'<span class="muted">—</span>':('<b class="'+(m.ping_ms<50?'ok':(m.ping_ms<200?'warn':'bad'))+'">'+m.ping_ms+' ms</b>');
       return `<tr onclick="showMachine('${esc(m.machine_id)}')">
         <td>${i+1}</td><td>${machineNameCell(m)}</td><td>${esc(m.last_ip||'—')}</td>
-        <td>${st}<br><span class="badge ${esc(m.status)}">${m.status==='pending'?'Chờ duyệt':esc(m.status)}</span>${m.status==='pending'?'<div class="small">Đăng ký: '+fmtTime(m.created_at)+'</div>':''}</td>
+        <td>${st}<br><span class="badge ${esc(m.status)}">${m.status==='pending'?'Chờ duyệt':esc(m.status)}</span>${m.status==='pending'?'<div class="small">Đăng ký: '+fmtTime(m.created_at)+'</div>':''}<div class="small">Scope: ${esc(scopeLabel(m))}</div></td>
         <td>${ping}</td>
         <td>${m.ssh_open?'<span class="ok">Mở</span>':'<span class="muted">Đóng</span>'}</td>
         <td>${m.rdp_open?'<span class="ok">Mở</span>':'<span class="muted">Đóng</span>'}</td>
@@ -1745,7 +1780,7 @@ function renderCardsView(rows){
     const st=m.online?'<span class="dot on"></span>Đang bật':'<span class="dot off"></span>Offline';
     return `<div class="card" onclick="showMachine('${esc(m.machine_id)}')" style="cursor:pointer">
       ${machineNameCell(m)} <span class="badge ${esc(m.status)}">${m.status==='pending'?'Chờ duyệt':esc(m.status)}</span>
-      <div class="small">IP ${esc(m.last_ip||'—')} · ${st} · Ping ${m.ping_ms??'—'} ms · SSH ${m.ssh_open?'Mở':'Đóng'} · RDP ${m.rdp_open?'Mở':'Đóng'}</div>
+      <div class="small">IP ${esc(m.last_ip||'—')} · ${st} · Ping ${m.ping_ms??'—'} ms · SSH ${m.ssh_open?'Mở':'Đóng'} · RDP ${m.rdp_open?'Mở':'Đóng'} · Scope: ${esc(scopeLabel(m))}</div>
       <div style="margin-top:8px"><div class="small">CPU</div>${cpuCell(m)}</div>
       <div style="margin-top:6px"><div class="small">RAM</div>${ramCell(m)}</div>
       <div style="margin-top:6px"><div class="small">GPU</div>${gpuCell(m)}</div>
@@ -1813,12 +1848,18 @@ async function showMachine(id){
   <p class="muted">Bản Client: <b>${esc(m.client_version||'(chưa báo)')}</b> • Bản MangoMCP trên máy: <b>${esc(m.version||'(chưa báo)')}</b> • Agent nối: <b>${m.agent_connected?'có':'không'}</b> • IP: ${esc(m.last_ip||'—')} • Ping: ${m.ping_ms??'—'} ms • SSH: ${m.ssh_open?'Mở':'Đóng'} • RDP: ${m.rdp_open?'Mở':'Đóng'}</p>
   <p class="muted">Stats lúc: ${fmtTime(m.stats_at)}${m.stats_error? ' • Lỗi stats: '+esc(m.stats_error):''}</p>
   <pre>${esc(JSON.stringify(m.stats||{},null,2))}</pre>
+  <label>Scope khi duyệt:
+    <select id="scopeProfile">
+      <option value="full" ${m.scope_profile==='restricted'?'':'selected'}>Full (mặc định) — toàn bộ tool</option>
+      <option value="restricted" ${m.scope_profile==='restricted'?'selected':''}>Restricted — 62 tool thu hẹp</option>
+    </select>
+  </label>
   <button onclick="machineAct('${esc(id)}','approve')">Duyệt</button>
   <button onclick="machineAct('${esc(id)}','reject')">Từ chối</button>
   <button onclick="machineAct('${esc(id)}','revoke')" class="danger">Thu hồi</button>
   <button onclick="rotateSecret('${esc(id)}')">Xoay secret</button>
   <button onclick="machineAct('${esc(id)}','delete')" class="danger">Xóa máy</button>
-  <h4>Scope (scope thật: ${(m.reported_tools||[]).join(', ')||'(chưa báo)'})</h4>
+  <h4>Scope: ${esc(scopeLabel(m))} (scope thật: ${(m.reported_tools||[]).join(', ')||'(chưa báo)'})</h4>
   <p class="muted">Scope mong muốn (để trống = chưa đặt, dùng scope thật). Nhập JSON, vd: ["mango_status","screenshot"] — [] = cấm hết.</p>
   <textarea id="scopeInput" rows="2" placeholder='["mango_status","screenshot"]'>${esc(m.desired_scope?JSON.stringify(m.desired_scope):'')}</textarea>
   <button class="primary" onclick="setScope('${esc(id)}')">Đặt scope</button>
@@ -1838,9 +1879,21 @@ async function showMachine(id){
   <pre id="callOut" class="hidden"></pre>`;
   el.scrollIntoView({behavior:'smooth', block:'nearest'});
 }
+function scopeLabel(m){
+  // 1.3.3: profile scope lúc duyệt + số tool (desired_scope nếu đã
+  // gán, không thì số tool máy tự báo cáo).
+  const n=(m.desired_scope?m.desired_scope.length:(m.reported_tools||[]).length);
+  const p=m.scope_profile||(m.status==='pending'?'chưa duyệt':'chưa đặt');
+  return p+' · '+n+' tool';
+}
 async function machineAct(id, action){
   if(action==='delete' && !confirm('Xóa máy này khỏi Server?')) return;
-  await api('/api/machines/'+id+'/'+action,{method:'POST',body:'{}'}); loadOverview(); showMachine(id);
+  let body='{}';
+  if(action==='approve'){
+    const sel=document.getElementById('scopeProfile');
+    body=JSON.stringify({scope_profile: sel?sel.value:'full'});
+  }
+  await api('/api/machines/'+id+'/'+action,{method:'POST',body}); loadOverview(); showMachine(id);
 }
 async function rotateSecret(id){
   const r=await api('/api/machines/'+id+'/rotate-secret',{method:'POST',body:'{}'});

@@ -212,8 +212,11 @@ class TestIntegration11(unittest.TestCase):
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.json()["reported_tools"],
                              ["mango_status", "screenshot", "system_info"])
-            self.assertEqual(r.json()["effective_scope"],
-                             ["mango_status", "screenshot", "system_info"])
+            # Server 1.3.3: duyet may gan desired_scope Full mac dinh
+            # (100 tool) nen effective_scope la full, khong con la
+            # reported cua may.
+            from mangoserver.toolgroups import FULL_SCOPE
+            self.assertEqual(r.json()["effective_scope"], FULL_SCOPE)
             r = http.post(f"/api/machines/{machine_id}/scope",
                           json={"desired_scope": ["mango_status", "screenshot"]})
             self.assertEqual(r.status_code, 200)

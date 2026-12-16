@@ -91,19 +91,19 @@ class TestConfigSetUserPassword(unittest.TestCase):
 
     def test_tool_in_dispatch_and_scope(self):
         """config_set_user_password phai co trong dispatch NHUNG KHONG
-        con trong scope mac dinh 2.2.1 (admin tool, bat tay khi can)."""
+        trong scope mac dinh (khong thuoc 100 tool Server biet)."""
         table = build_dispatch_table()
         self.assertIn("config_set_user_password", table)
         _pkg, cfg_mod = _load_mangoclient21()
         self.assertNotIn("config_set_user_password",
                          cfg_mod.DEFAULT_ALLOWED_TOOLS)
-        # Scope mac dinh thu hep: 62 tool (34 read + 28 control co ban).
-        self.assertEqual(len(cfg_mod.DEFAULT_ALLOWED_TOOLS), 62)
-        for dangerous in ("powershell", "run_command", "registry_set",
-                          "user_add", "write_text_file", "delete_file",
-                          "control_login", "switch_user",
-                          "auto_logon_enable", "tunnel_info"):
-            self.assertNotIn(dangerous, cfg_mod.DEFAULT_ALLOWED_TOOLS)
+        # Scope mac dinh FULL tu Server 1.3.3: 100 tool.
+        self.assertEqual(len(cfg_mod.DEFAULT_ALLOWED_TOOLS), 100)
+        for tool in ("powershell", "run_command", "registry_set",
+                     "user_add", "write_text_file", "delete_file",
+                     "control_login", "switch_user",
+                     "auto_logon_enable", "tunnel_info"):
+            self.assertIn(tool, cfg_mod.DEFAULT_ALLOWED_TOOLS)
 
     def test_set_password_updates_config(self):
         """Doi mat khau: config luu mat khau moi, ket qua KHONG tra password."""

@@ -12,10 +12,11 @@ the machine can be controlled from the dashboard or from any MCP-compatible
 AI (Claude Desktop, Gemini CLI, ChatGPT, …) through the server's MCP
 endpoint.
 
-- **Server:** Mango Server `1.3.0` — pure Python (Starlette / uvicorn /
+- **Server:** Mango Server `1.3.3` — pure Python (Starlette / uvicorn /
   websockets / MCP).
 - **Client:** Mango Client `2.2.1` — Windows, runs as SYSTEM at startup,
-  101 tools in the engine (62 enabled by default), self-updates from
+  101 tools in the engine (100 enabled by default — full scope since
+  Server 1.3.3), self-updates from
   the server.
 
 > **Status:** this project is used in production on a small home setup
@@ -41,7 +42,7 @@ Web browser ── dashboard (admin password) ───────────�
                     ┌───────────────────┐         ┌───────────────────┐         ┌───────────────────┐
                     │ Mango Client      │         │ Mango Client      │         │ Mango Client      │
                     │ Windows machine 1 │         │ Windows machine 2 │         │ Windows machine 3 │
-                    │ 62 tools by default │       │ 62 tools by default │       │ 62 tools by default │
+                    │ full scope default │         │ full scope default │         │ full scope default │
                     └───────────────────┘         └───────────────────┘         └───────────────────┘
 ```
 
@@ -75,6 +76,9 @@ when the server comes back, the machine reconnects by itself.
   Windows computer name automatically.
 - **Machine approval** — new machines start as *pending*. Nothing is
   controllable until an administrator approves it on the dashboard.
+  Approval assigns the machine's tool scope: **Full** (all 100 tools)
+  by default since 1.3.3, or **Restricted** (the old narrowed 62-tool
+  scope) if the admin picks it at approval time.
 - **Free setup, server-side approval (since 1.3.2)** — install the
   client and it registers itself with no code. The machine appears as
   *pending* (name, IP, registration time, duplicate-name warning) and
@@ -116,12 +120,12 @@ when the server comes back, the machine reconnects by itself.
   the machine's user for confirmation — the server is the authority.
 - **Per-machine tool scope** — each machine has its own allowed-tool
   list. A call is allowed only if *both* the agent token's groups *and*
-  the machine's own scope allow it. New machines start with a narrow
-  default scope (62 tools: read-only tools plus basic mouse / keyboard /
-  window control). PowerShell, `run_command`, registry, user management,
-  file writes and other admin tools are NOT enabled by default — the
-  machine owner enables them by hand (edit `server-client.json` or set
-  the scope on the dashboard) when they are really needed.
+  the machine's own scope allow it. Since 1.3.3 approval assigns the
+  **Full** scope by default (all 100 tools, including PowerShell,
+  `run_command`, registry, user management and file writes); the admin
+  can pick **Restricted** (62 tools: read-only plus basic mouse /
+  keyboard / window control) at approval time, or set a custom scope
+  on the dashboard afterwards. Pending machines cannot run any tool.
 - **Audit log** — every call is logged with metadata only (who, which
   machine, which tool, when). File contents, passwords and secrets are
   never logged.
@@ -135,9 +139,9 @@ when the server comes back, the machine reconnects by itself.
   info, processes, registry, users, screenshots, and full screen /
   mouse / keyboard / desktop control through a GUI agent that runs in
   the logged-in user's session (or, if nobody is logged in, through the
-  account saved at install time). Only 62 of them are enabled by
-  default (see "Per-machine tool scope" above); the rest need to be
-  enabled by hand.
+  account saved at install time). 100 of them are enabled by default
+  (full scope, see "Per-machine tool scope" above);
+  `config_set_user_password` is not part of the server scope.
 - **Self-update** — from version 2.1.1 on, the client updates itself from
   the server and restarts automatically. No prompt on the machine.
 - **Remote password update** — the account saved at install time can
@@ -152,7 +156,7 @@ when the server comes back, the machine reconnects by itself.
 You need one machine for the server (Windows, always on) and one or more
 Windows machines as clients. Full steps: [`INSTALL.md`](INSTALL.md).
 
-1. **Install Mango Server** — run `MangoServer-Setup-1.3.0.exe` on the
+1. **Install Mango Server** — run `MangoServer-Setup-1.3.3.exe` on the
    server machine (double-click, approve the admin prompt). Enter the
    port (default `8443`), the data directory, and an admin password.
    **Save the admin password and the agent token shown at the end** —
@@ -199,7 +203,7 @@ mango-server/
 ├── LICENSE                    MIT (proposed — see below)
 ├── .gitignore
 ├── requirements-server.txt    Python dependencies of the server
-├── server/                    Mango Server 1.3.0 (pure Python)
+├── server/                    Mango Server 1.3.3 (pure Python)
 │   ├── mangoserver/           app, auth, dashboard, hub, MCP endpoint,
 │   │   ├── static/            logo, favicon, icons
 │   │   └── ...                monitor, packages, registry, security
@@ -252,7 +256,7 @@ plus `agent-desktop.exe` and `MangoOverlay.exe`) — a separate component
 that is not in this repo; see `BUILD.md` for where it comes from.
 
 Prebuilt installers are **not** committed to this repo. They are
-published as **GitHub Release assets** (`MangoServer-Setup-1.3.0.exe`,
+published as **GitHub Release assets** (`MangoServer-Setup-1.3.3.exe`,
 `MangoClient-Setup-2.2.1.exe`,
 `MangoClient-Setup-2.2.1-CustomHost.exe`).
 
