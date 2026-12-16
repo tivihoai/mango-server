@@ -8,7 +8,7 @@
  "tests/test_http.py": "5655b6c2c433086a716ffe8ac93ed91c3784e63cafc2037eca6f364e85b5d88b",
  "tests/test_config.py": "b6406a62e40228e56a42dcf3f062b921035fa5a24976f290acbb49ee497bbc68",
  "tests/test_mcp_compat.py": "be4f8c6229a56d480549169a83ff386779ff7fe2a13a80fc4602d67b38fd9e93",
- "server-setup/build_server_setup.ps1": "12ed1290393cb153f1138e4adada1adc5e042d398c629aa06998bfc48b1ed895",
+ "server-setup/build_server_setup.ps1": "87431f9da2cb21cb8be57fb37da6890c3387a7e980bb3fd3a07c83c2e2f253e7",
  "requirements-server.txt": "20ce48da63c98520fddb8fdcecc7fc62441548b4c4317d1e96c654fb053b317e",
  "README.md": "aab7cd040e7e43823df87b99bfb1b2d3f19f0213e553e91a7bc44dde17ac0aa3",
  "docs/CONNECT-AGENTS.md": "191ff4b819cfdd9c8e1346302bf80b476b1f6a5a85a94d642453ce1f08d83370",
