@@ -4,19 +4,24 @@ truc tiep trong process — khong con MangoMCP Core/Agent rieng, khong
 con goi HTTP qua localhost:8766, khong con MANGO_LOCAL_BEARER.
 
 Su dung (tren may Windows, Python portable):
-  python run_client.py --config C:\\MangoClient\\server-client.json
+  python run_client.py --config C:\MangoClient\server-client.json
   # Ghi de dia chi Server bang URL (phuc vu bo cai):
   python run_client.py --config ... --server-url https://your-server.example.com:8443
-  # Enroll lan dau (can ma dang ky — lay tren dashboard, tab Dang ky):
+  # Enroll lan dau (2.2.2: KHONG can ma dang ky — may tu enroll,
+  # hien pending tren dashboard cho Quan tri vien duyet):
+  python run_client.py --config C:\MangoClient\server-client.json
+  # Tuy chon tuong thich Server cu con yeu cau ma:
   python run_client.py --config ... --enroll-token <ma-dang-ky>
-  # Cac lan sau (da enroll): chi can chay, khong can ma nua
-  python run_client.py --config C:\\MangoClient\\server-client.json
 
-Enroll 2.2.1: BAT BUOC co ma dang ky 1 lan (24h). Server 1.2.2 da xoa
-duong enroll bang URL khong can ma — may chua co ma thi client dung va
-bao ro cach lay ma (dashboard -> tab Dang ky -> Tao ma moi). May enroll
-xong o trang thai pending — Quan tri vien duyet tren dashboard thi may
-moi noi duoc, chua duyet thi client van chay va cho.
+Enroll 2.2.2: KHONG can ma dang ky. May chua co danh tinh (khong co
+machine_id + secret hop le) tu enroll len Server, o trang thai pending
+— Quan tri vien duyet tren dashboard thi may moi noi duoc, chua duyet
+thi client van chay va cho. Cai de len config cu: neu machine_id +
+secret con hop le thi giu nguyen danh tinh (may da duyet van noi tiep);
+neu config co nhung danh tinh thieu/hong thi xoa enrollment_token cu
+con sot + danh tinh do dang roi enroll moi (pending). --enroll-token /
+MANGO_ENROLL_TOKEN van duoc nhan (tuy chon, tuong thich Server cu) va
+chi gui kem khi co gia tri.
 Nhan Ctrl+C de dung.
 """
 import argparse
@@ -65,7 +70,7 @@ def main() -> int:
     parser.add_argument("--config", required=True,
                         help="Duong dan server-client.json")
     parser.add_argument("--enroll-token", default="",
-                        help="Ma dang ky (BAT BUOC luc enroll lan dau; lay tren dashboard, tab Dang ky)")
+                        help="Ma dang ky (TUY CHON, tuong thich Server cu; 2.2.2 enroll khong can ma)")
     parser.add_argument("--machine-name", default="",
                         help="Ten may (mac dinh: ten may Windows)")
     parser.add_argument("--server-url", default="",
@@ -119,27 +124,48 @@ def main() -> int:
         local.initialize()
     except Exception as exc:
         print(f"Canh bao: khong khoi dong duoc engine ({exc}).")
-    if not cfg.enrolled:
-        # 2.2.1: ma dang ky lay theo thu tu: --enroll-token, bien moi
-        # truong MANGO_ENROLL_TOKEN, roi field "enrollment_token" trong
-        # server-client.json (installer ghi khi cai may moi). Ma chi
-        # dung 1 lan — enroll xong se xoa khoi file ngay.
-        token = (args.enroll_token or os.environ.get("MANGO_ENROLL_TOKEN", "")
-                 or cfg.data.get("enrollment_token", ""))
+    # 2.2.2: danh tinh hop le = co machine_id + secret giai ma duoc.
+    # Secret DPAPI hong/khong giai duoc (copy config tu may khac, doi
+    # tai khoan chay) coi nhu khong co danh tinh -> enroll moi.
+    try:
+        _enrolled = cfg.enrolled
+    except Exception as exc:
+        print(f"Danh tinh may cu khong dung duoc ({exc}) — enroll moi.")
+        _enrolled = False
+    if _enrolled:
+        # Cai de tren may da duyet: giu nguyen machine_id + secret.
+        # Chi don enrollment_token cu con sot (khong dung nua).
+        if cfg.data.pop("enrollment_token", None) is not None:
+            cfg.save()
+            print("Da xoa enrollment_token cu con sot; giu nguyen danh "
+                  "tinh may da enroll.")
+    else:
+        # Chua co / danh tinh thieu-hong: xoa enrollment_token cu con
+        # sot + danh tinh do dang, roi tu enroll KHONG CAN MA (pending
+        # cho duyet). --enroll-token / MANGO_ENROLL_TOKEN chi gui kem
+        # khi co gia tri (tuong thich Server cu con yeu cau ma).
+        _stale = cfg.data.pop("enrollment_token", None) is not None
+        if cfg.data.get("machine_id") or cfg.data.get("machine_secret"):
+            print("Config co danh tinh thieu/hong — xoa de enroll moi.")
+            cfg.data["machine_id"] = ""
+            cfg.data["machine_secret"] = ""
+            cfg.data["secret_created_at"] = 0
+            _stale = True
+        if _stale:
+            cfg.save()
+        token = (args.enroll_token
+                 or os.environ.get("MANGO_ENROLL_TOKEN", ""))
         local_version = _local_mcp_version(local)
-        if not token:
-            # 2.2.1: KHONG con tu enroll bang URL (Server 1.2.2 da xoa
-            # /api/enroll-request). Dung va bao ro cach lay ma.
-            print("Chua enroll va khong co ma dang ky.")
-            print("Lay ma dang ky tren dashboard (tab Dang ky -> Tao ma moi),")
-            print("roi chay lai voi --enroll-token <ma> hoac bien moi truong")
-            print("MANGO_ENROLL_TOKEN=<ma>.")
-            return 1
         try:
-            enroll(cfg, token, cfg.data.get("machine_name", ""), local_version)
-            # Enroll xong: xoa ma dang ky khoi file (ma 1 lan, khong de lai).
-            if cfg.data.pop("enrollment_token", None) is not None:
-                cfg.save()
+            if token:
+                print("Dang enroll bang ma dang ky duoc truyen vao "
+                      "(tuy chon tuong thich Server cu)...")
+            else:
+                print("Chua co danh tinh — dang tu enroll khong can ma; "
+                      "may se hien pending tren dashboard cho Quan tri "
+                      "vien duyet.")
+            enroll(cfg, token, cfg.data.get("machine_name", ""),
+                   local_version)
         except Exception as exc:
             print(f"Enroll that bai: {exc}")
             return 1

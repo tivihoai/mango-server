@@ -37,7 +37,7 @@ class TestMcpHttp(unittest.TestCase):
         r = client.get("/health")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["status"], "ok")
-        self.assertEqual(r.json()["version"], "1.2.2")
+        self.assertEqual(r.json()["version"], "1.3.2")
 
     def test_mcp_requires_bearer(self):
         client, _, _ = _client()
@@ -57,9 +57,10 @@ class TestMcpHttp(unittest.TestCase):
         self.assertEqual(body["result"]["protocolVersion"], "2025-06-18")
         r = _mcp(client, token, "tools/list", req_id=2)
         names = [t["name"] for t in r.json()["result"]["tools"]]
-        # 1.2.2: machine_upgrade KHONG co tren MCP (chi dashboard moi day nang cap).
+        # 1.3.0: machine_upgrade MO LAI tren MCP theo quyet dinh cua Sep
+        # (05-12-2026); chi token admin moi goi duoc, gioi han 60/phut/token.
         self.assertEqual(names, ["machine_list", "machine_status", "machine_call",
-                                  "machine_restart"])
+                                  "machine_restart", "machine_upgrade"])
 
     def test_machine_list_empty_then_enrolled(self):
         client, token, _ = _client()

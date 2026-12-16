@@ -1,7 +1,8 @@
-# Mango Client Linux (Ubuntu) 2.2.2
+# Mango Client Linux (Ubuntu) 2.2.3
 
 Client Linux cho Mango Server — cùng giao thức với bản Windows 2.2.1
-(enroll bằng mã đăng ký, WebSocket WSS + xác thực machine_id/secret,
+(enroll không cần mã — máy mới chờ duyệt trên dashboard;
+mã đăng ký chỉ là tùy chọn cho Server cũ, WebSocket WSS + xác thực machine_id/secret,
 heartbeat 30s, scope theo máy, tự xoay secret 90 ngày, nâng cấp có
 verify chữ ký Ed25519), chỉ khác tầng máy: secret lưu trong Secret
 Service (`secret-tool`), engine chạy bằng lệnh Linux, cài đặt bằng
@@ -24,7 +25,10 @@ systemd user service. Tự sửa lỗi (self-heal) đã port từ MangoMCP
 - Ubuntu 22.04+ (hoặc distro Linux khác dùng systemd + Python 3.10+).
 - Python 3.10+ (`python3 --version`). Có sẵn trên Ubuntu 22.04+.
 - Mạng tới được Mango Server (URL + port, xem dashboard).
-- Mã đăng ký (lấy trên dashboard → tab Đăng ký → Tạo mã mới).
+- **Không cần mã đăng ký**: client tự enroll, máy mới ở trạng thái
+  pending chờ quản trị viên duyệt trên dashboard. Chỉ khi nối
+  Server cũ còn bắt mã mới cần `--enroll-token <ma>` (hoặc biến
+  môi trường `MANGO_ENROLL_TOKEN`).
 - Quyền cài: **không cần sudo** — mọi thứ nằm trong thư mục của user.
 - Nên dùng **phiên X11** ("Ubuntu on Xorg" ở màn hình đăng nhập) để
   chuột/bàn phím/cửa sổ điều khiển được đầy đủ (xem mục X11/Wayland).
@@ -32,9 +36,10 @@ systemd user service. Tự sửa lỗi (self-heal) đã port từ MangoMCP
 ## Cài đặt (khuyên dùng)
 
 ```sh
-# 1. Giải nén MangoClient-2.2.2-linux.zip, vào thư mục vừa giải nén.
-# 2. Chạy install.sh (thay URL Server + mã đăng ký thật):
-sh install.sh --server-url https://your-server.example.com:8443 --enroll-token <ma-dang-ky>
+# 1. Giải nén MangoClient-2.2.3-linux.zip, vào thư mục vừa giải nén.
+# 2. Chạy install.sh (thay URL Server thật; KHÔNG cần mã đăng ký):
+sh install.sh --server-url https://your-server.example.com:8443
+# Server cũ còn bắt mã thì thêm: --enroll-token <ma-dang-ky>
 ```
 
 Script sẽ:
@@ -43,8 +48,9 @@ Script sẽ:
    (`python3 -m pip install --user ...`).
 2. Chép code vào `~/.local/share/MangoClient` (đổi bằng `--install-dir`).
 3. Tạo/cập nhật `~/.config/MangoClient/server-client.json`
-   (ghi Server URL + mã đăng ký; **giữ lại** file cũ nếu đã có — không
-   ghi đè machine_id/secret) và `chmod 600` file này.
+   (ghi Server URL; **giữ lại** file cũ nếu đã có — cài lại trên máy
+   đã enroll thì giữ nguyên machine_id/secret, không enroll lại,
+   và xóa `enrollment_token` cũ còn sót) và `chmod 600` file này.
 4. Đăng ký systemd user service `mango-client.service` (chạy lúc đăng
    nhập, tự chạy lại khi crash) và chạy client ngay. Máy không chạy
    systemd user (container/WSL cũ) thì script chỉ in hướng dẫn chạy tay.
@@ -109,10 +115,11 @@ cp server-client.example.json ~/.config/MangoClient/server-client.json
 # Sửa "server_host": "your-server.example.com" thành host thật, giữ use_tls=true.
 chmod 600 ~/.config/MangoClient/server-client.json
 
-# 4. Enroll lần đầu (cần mã đăng ký):
-python3 ~/.local/share/MangoClient/run_client.py --enroll-token <ma-dang-ky>
-# Enroll xong, client tự nối Server. Máy mới ở trạng thái pending —
-# quản trị viên duyệt trên dashboard thì máy mới nhận lệnh được.
+# 4. Enroll lần đầu (KHÔNG cần mã đăng ký — cứ chạy):
+python3 ~/.local/share/MangoClient/run_client.py
+# Client tự enroll không cần mã, ghi log chờ duyệt; máy mới ở trạng
+# thái pending — quản trị viên duyệt trên dashboard thì máy mới
+# nhận lệnh được. Server cũ còn bắt mã: thêm --enroll-token <ma>.
 
 # 5. Đăng ký chạy lúc đăng nhập (systemd user service) — chép file
 #    mango-client.service mẫu (thay đường dẫn python3/thư mục nếu cần):
@@ -131,7 +138,7 @@ tail -20 ~/.local/share/MangoClient/logs/client.log
 #    Phải thấy "Da noi Server." (và "Enroll xong" nếu vừa enroll).
 systemctl --user status mango-client.service
 
-# 2. Dashboard: máy hiện online, đúng tên, đúng bản 2.2.2.
+# 2. Dashboard: máy hiện online, đúng tên, đúng bản 2.2.3.
 
 # 3. Thử vài tool từ dashboard / Server (theo scope mặc định 40 tool):
 #    - system_info, list_processes, list_windows, screenshot
@@ -254,7 +261,7 @@ Stub rõ ràng (trả `PLATFORM_UNSUPPORTED`, không crash) — mở dashboard
 
 | Triệu chứng | Cách xử lý |
 |---|---|
-| `Chua enroll va khong co ma dang ky.` | Lấy mã trên dashboard (tab Đăng ký → Tạo mã mới), chạy `python3 ~/.local/share/MangoClient/run_client.py --enroll-token <ma>` |
+| Log `Dang cho quan tri vien duyet may tren dashboard (pending approval)` | Bình thường với máy mới: vào dashboard duyệt máy pending; client vẫn chạy và tự nối, duyệt xong nhận lệnh ngay, không cần mã/khởi động lại |
 | `XAC THUC THAT BAI (BAD_MACHINE_CREDENTIAL)` | Máy chưa được duyệt / secret bị thu hồi — duyệt máy trên dashboard rồi đợi client tự nối lại (backoff, không cần khởi động lại) |
 | `Khong noi duoc Server` | Kiểm tra mạng + URL Server trong config; `curl -I https://host:8443` |
 | `SSL: CERTIFICATE_VERIFY_FAILED` | Cài `certifi` (`python3 -m pip install --user certifi`) rồi chạy lại; client tự trỏ `SSL_CERT_FILE` về certifi nếu có |
@@ -268,7 +275,7 @@ Stub rõ ràng (trả `PLATFORM_UNSUPPORTED`, không crash) — mở dashboard
 ## Cấu trúc gói
 
 ```text
-MangoClient-2.2.2-linux.zip        (flat — không có thư mục gốc, giống gói Windows/Mac,
+MangoClient-2.2.3-linux.zip        (flat — không có thư mục gốc, giống gói Windows/Mac,
                                      để đường nâng cấp tự động copy đè đúng chỗ)
 ├── install.sh                     (cài đặt, +x)
 ├── uninstall.sh                   (gỡ cài đặt, +x)
@@ -278,7 +285,7 @@ MangoClient-2.2.2-linux.zip        (flat — không có thư mục gốc, giốn
 ├── server-client.example.json     (mẫu config — host để trống, không có host thật)
 ├── run_client.py                  (điểm chạy chính)
 ├── mangoclient/
-│   ├── __init__.py                (VERSION = "2.2.2")
+│   ├── __init__.py                (VERSION = "2.2.3")
 │   ├── agent.py                   (WebSocket/heartbeat/upgrade/xoay secret — như Windows,
 │   │                               chỉ khác migrate secret sang Secret Service;
 │   │                               + tự sửa lỗi 2.2.2: watchdog, dispatch nền,

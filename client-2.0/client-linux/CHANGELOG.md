@@ -1,5 +1,21 @@
 # CHANGELOG — Mango Client Linux
 
+## 2.2.3 — 2026-12-16: enroll khong can ma (codeless), cho duyet tren dashboard
+
+- May moi tu enroll khong can ma dang ky: `run_client.py` khong con
+  dung/bao loi khi thieu ma, `agent.enroll()` khong con bat buoc
+  token va khong gui `enrollment_token` khi khong co ma. May moi
+  vao trang thai pending; client ghi log cho duyet (pending
+  approval) va van chay/cho, duyet tren dashboard la nhan lenh ngay.
+- `--enroll-token` / `MANGO_ENROLL_TOKEN` van giu lam tuy chon truyen
+  qua cho Server cu con bat ma (ke ca field `enrollment_token` trong
+  config do installer ghi khi nguoi cai truyen ma).
+- Cai lai tren may da co identity (machine_id + secret) thi giu
+  nguyen identity, khong enroll lai; `enrollment_token` cu con sot
+  bi xoa sau khi enroll xong va khi cai lai khong truyen ma.
+- `install.sh` khong con huong dan lay/nhap ma dang ky; buoc tiep
+  theo chi con duyet may pending tren dashboard.
+
 ## 2.2.2 — 2026-12-03: ban Linux dau tien (Ubuntu)
 
 Ban Linux dau tien, theo mau client macOS 2.2.2. Cung giao thuc voi

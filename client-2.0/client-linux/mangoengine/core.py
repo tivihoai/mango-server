@@ -43,7 +43,7 @@ from pathlib import Path
 
 from .errors import MangoError, invalid_args, permission_denied, platform_unsupported
 
-VERSION = "2.2.2"
+VERSION = "2.2.3"
 
 STARTED_AT = time.time()
 

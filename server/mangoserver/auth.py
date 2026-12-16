@@ -227,6 +227,36 @@ class AuthStore:
                 return rec
         return None
 
+    def update_agent_token(self, token_id: str, name=None, machines=None,
+                           tool_groups=None):
+        """Sua ten/may/nhom tool cua token Agent (1.3.1). Giu nguyen
+        token_sha256, enabled, created_at, last_used_at. Quyen moi co
+        hieu luc ngay vi verify_agent_token doc ban ghi truc tiep.
+        Tra ban ghi cong khai, None neu khong ton tai, ValueError neu
+        gia tri khong hop le."""
+        for rec in self.store.data.get("agent_tokens", []):
+            if rec.get("id") != token_id:
+                continue
+            # Kiem tra toan bo truoc khi ghi.
+            new_name = rec.get("name")
+            if name is not None:
+                new_name = str(name).strip()
+                if not new_name:
+                    raise ValueError("Ten token khong duoc de trong")
+            new_machines = (_validate_machines(machines)
+                            if machines is not None
+                            else list(rec.get("machines") or []))
+            new_groups = (_validate_tool_groups(tool_groups)
+                          if tool_groups is not None
+                          else list(rec.get("tool_groups") or []))
+            rec["name"] = new_name
+            rec["machines"] = new_machines
+            rec["tool_groups"] = new_groups
+            self.store.save()
+            return [t for t in self.list_agent_tokens()
+                    if t["id"] == token_id][0]
+        return None
+
     def set_agent_token_enabled(self, token_id: str, enabled: bool) -> bool:
         for rec in self.store.data.get("agent_tokens", []):
             if rec.get("id") == token_id:
@@ -245,6 +275,42 @@ class AuthStore:
             self.store.save()
             return True
         return False
+
+TOOL_GROUPS = ("read", "control", "files", "admin")
+
+
+def _validate_machines(machines):
+    if not isinstance(machines, (list, tuple)):
+        raise ValueError("machines phai la danh sach")
+    out = []
+    for m in machines:
+        m = str(m).strip()
+        if m and m not in out:
+            out.append(m)
+    if not out:
+        raise ValueError("Phai chon it nhat 1 may (hoac *)")
+    return ["*"] if "*" in out else out
+
+
+def _validate_tool_groups(tool_groups):
+    if isinstance(tool_groups, str):
+        parts = tool_groups.replace(",", " ").split()
+    elif isinstance(tool_groups, (list, tuple)):
+        parts = [str(g) for g in tool_groups]
+    else:
+        raise ValueError("tool_groups phai la danh sach")
+    out = []
+    for g in parts:
+        g = g.strip().lower()
+        if g.startswith("mcp:"):
+            g = g[4:]
+        if g not in TOOL_GROUPS:
+            raise ValueError("Nhom tool khong hop le: " + g)
+        if g not in out:
+            out.append(g)
+    if not out:
+        raise ValueError("Phai chon it nhat 1 nhom tool")
+    return sorted(out, key=lambda g: TOOL_GROUPS.index(g))
 
 
 def make_machine_credential():

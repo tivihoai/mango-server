@@ -1,13 +1,14 @@
 """Test 1.1 — Tương thích MCP (§6.1): dùng client MCP chính thức
 (mcp SDK, streamablehttp_client) nối Server thật.
 
-- initialize trả serverInfo version 1.2.2
+- initialize trả serverInfo version 1.3.0
 - ping -> {}
-- tools/list có đủ 4 tool (3 cũ + machine_restart; machine_upgrade
-  KHONG co tren MCP tu 1.2.2 — chi dashboard moi day nang cap)
+- tools/list có đủ 5 tool (4 cũ + machine_upgrade, mở lại trên MCP
+  từ 1.3.0 theo quyết định của Sếp 05-12-2026)
 - machine_list gọi được qua SDK
 - machine_restart kiểm tra quyền admin + máy tồn tại
-- machine_upgrade qua MCP bi chan (UPGRADE_REQUIRES_DASHBOARD)
+- machine_upgrade qua MCP chạy được (token admin, giới hạn
+  60 lần/phút/token); token chỉ đọc bị chặn (TOOL_GROUP_DENIED)
 """
 import asyncio
 import json
@@ -93,7 +94,7 @@ class TestMcpCompat(unittest.TestCase):
                         res = await session.initialize()
                         return res
         res = asyncio.run(_raw())
-        self.assertEqual(res.serverInfo.version, "1.2.2")
+        self.assertEqual(res.serverInfo.version, "1.3.2")
         self.assertEqual(res.serverInfo.name, "Mango Server")
         self.assertEqual(res.protocolVersion, "2025-06-18")
 
@@ -104,7 +105,8 @@ class TestMcpCompat(unittest.TestCase):
             return [t.name for t in tools.tools]
         names = self._with_session(self.boss_token, _check)
         self.assertEqual(names, ["machine_list", "machine_status",
-                                 "machine_call", "machine_restart"])
+                                 "machine_call", "machine_restart",
+                                 "machine_upgrade"])
 
     def test_machine_list_via_sdk(self):
         async def _check(session):
@@ -133,16 +135,24 @@ class TestMcpCompat(unittest.TestCase):
         self.assertTrue(res.isError)
         self.assertIn("MACHINE_NOT_FOUND", self._tool_text(res))
 
-    def test_machine_upgrade_not_on_mcp(self):
-        # 1.2.2: MCP KHONG duoc day nang cap — chi dashboard moi duoc
-        # (can admin xac nhan tay). Ca may khong ton tai lan may that
-        # deu tra UPGRADE_REQUIRES_DASHBOARD.
+    def test_machine_upgrade_on_mcp(self):
+        # 1.3.0: machine_upgrade MO LAI tren MCP theo quyet dinh cua Sep
+        # (05-12-2026). Token admin goi duoc (gioi han 60/phut/token);
+        # token chi doc bi chan; may khong ton tai -> MACHINE_NOT_FOUND;
+        # chua co goi nao trong kho -> NO_PACKAGES.
         async def _check(session):
             return await session.call_tool(
                 "machine_upgrade", {"machine_id": "mango_khong-co"})
         res = self._with_session(self.boss_token, _check)
         self.assertTrue(res.isError)
-        self.assertIn("UPGRADE_REQUIRES_DASHBOARD", self._tool_text(res))
+        self.assertIn("MACHINE_NOT_FOUND", self._tool_text(res))
+
+        async def _check_read(session):
+            return await session.call_tool(
+                "machine_upgrade", {"machine_id": "mango_khong-co"})
+        res = self._with_session(self.read_token, _check_read)
+        self.assertTrue(res.isError)
+        self.assertIn("TOOL_GROUP_DENIED", self._tool_text(res))
 
         # Enroll 1 may that bang ma dang ky roi goi upgrade qua MCP.
         c = httpx.Client(base_url=BASE, timeout=10, trust_env=False)
@@ -157,11 +167,28 @@ class TestMcpCompat(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         mid = r.json()["machine_id"]
 
-        async def _check2(session):
+        async def _check_no_pkg(session):
             return await session.call_tool("machine_upgrade", {"machine_id": mid})
-        res = self._with_session(self.boss_token, _check2)
+        res = self._with_session(self.boss_token, _check_no_pkg)
         self.assertTrue(res.isError)
-        self.assertIn("UPGRADE_REQUIRES_DASHBOARD", self._tool_text(res))
+        self.assertIn("NO_PACKAGES", self._tool_text(res))
+
+        # Co goi trong kho -> dat target_version, may offline nen sent=false.
+        self.app.state.packages.add({
+            "version": "9.9.9", "filename": "client-9.9.9.zip",
+            "sha256": "abc", "size": 10, "requires_restart": False,
+            "created_at": 1, "note": ""})
+
+        async def _check_ok(session):
+            return await session.call_tool("machine_upgrade", {"machine_id": mid})
+        res = self._with_session(self.boss_token, _check_ok)
+        self.assertFalse(res.isError)
+        payload = json.loads(self._tool_text(res))
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["target_version"], "9.9.9")
+        self.assertFalse(payload["sent"])
+        self.assertEqual(self.app.state.registry.get(mid)["target_version"],
+                         "9.9.9")
 
     def test_mcp_requires_bearer_via_sdk(self):
         def _flatten(exc):

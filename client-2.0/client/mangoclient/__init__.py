@@ -1,7 +1,9 @@
 """Client 1.1 layer cho MangoMCP 0.14.x — nối máy ra Mango Server.
 
 Chạy như 1 tiến trình riêng bên cạnh Core 0.14.x (không sửa code 0.14.x):
-- Enrollment 1 lần: đổi mã đăng ký lấy credential máy bền vững, lưu vào
+- Enrollment 1 lần (2.2.2: không cần mã đăng ký): máy chưa có danh tính
+  tự enroll, hiện pending chờ Quản trị viên duyệt, credential máy bền
+  vững lưu vào
   server-client.json (file RIÊNG, không đụng config.json của MangoMCP).
 - WebSocket ra Server: heartbeat ~30s, tự nối lại khi rớt (backoff).
 - Nhận lệnh machine_call từ Server, kiểm tra scope riêng của máy rồi
@@ -15,4 +17,4 @@ rời khỏi máy — không gửi lên Server, không đi qua WebSocket. File
 server-client.json chỉ chứa: địa chỉ Server, machine_id + secret của máy,
 danh sách tool Server được gọi, URL MCP local. Không có mật khẩu nào khác.
 """
-VERSION = "2.2.1"
+VERSION = "2.2.2"

@@ -158,7 +158,10 @@ class TestHeartbeatFile(unittest.TestCase):
 
     def test_default_path_next_to_config(self):
         p = default_heartbeat_path("/tmp/xyz/server-client.json")
-        self.assertEqual(p, "/tmp/xyz/client-heartbeat.json")
+        # So sanh dang Path de chay duoc ca tren Windows (C:\tmp\...)
+        # lan POSIX (/tmp/...); y nghia test khong doi.
+        self.assertEqual(Path(p).resolve(),
+                         Path("/tmp/xyz/client-heartbeat.json").resolve())
 
 
 class TestUrlCandidates(unittest.TestCase):
@@ -245,8 +248,11 @@ class TestMacServerLink(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(link._url_index, 0)
             # File heartbeat mac dinh nam canh file config.
             self.assertTrue(str(link._hb.path).endswith("client-heartbeat.json"))
-            self.assertEqual(str(link._hb.path.parent),
-                             str(Path(cfg.path).parent))
+            # Windows: tempfile tra casing `Temp` con TEMP env la `TEMP`;
+            # so sanh khong phan biet hoa/thuong va dau phan cach.
+            self.assertEqual(
+                str(link._hb.path.parent).lower().replace("\\", "/"),
+                str(Path(cfg.path).parent).lower().replace("\\", "/"))
 
     async def test_execute_call_timeout(self):
         from mangoclient.agent import ServerLink
@@ -316,12 +322,12 @@ class TestMacServerLink(unittest.IsolatedAsyncioTestCase):
 
 
 class TestVersion(unittest.TestCase):
-    def test_version_is_2_2_2(self):
+    def test_version_is_2_2_3(self):
         from mangoclient import VERSION
-        self.assertEqual(VERSION, "2.2.2")
+        self.assertEqual(VERSION, "2.2.4")
         with tempfile.TemporaryDirectory() as d:
             cfg = _make_config(d)
-            self.assertEqual(cfg.client_version, "2.2.2")
+            self.assertEqual(cfg.client_version, "2.2.4")
 
 
 if __name__ == "__main__":

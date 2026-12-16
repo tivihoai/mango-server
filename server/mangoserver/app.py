@@ -1,4 +1,4 @@
-"""Lắp ráp Mango Server 1.2.2: 1 tiến trình uvicorn, 1 cổng (mặc định 8443).
+"""Lắp ráp Mango Server 1.3.0: 1 tiến trình uvicorn, 1 cổng (mặc định 8443).
 
 - POST /mcp        : MCP endpoint (Streamable HTTP JSON-RPC) cho Agent AI.
 - WS   /ws        : WebSocket cho máy client (enrollment xong mới nối).
@@ -8,6 +8,13 @@
 - GET  /health    : kiểm tra sống (không cần xác thực).
 - GET  /api/packages/signing-key : khóa công khai Ed25519 để client
   verify gói nâng cấp (khóa công khai nên public được).
+- Quản lý Server (port từ live 1.2.3): GET /api/backup/registry,
+  POST /api/server/registry/restore, POST /api/server/restart,
+  GET /api/server/logs, GET /api/downloads, /api/installers*.
+- OAuth 2.0 (1.3.0, cho Gemini/MCP client chuẩn):
+  /.well-known/oauth-protected-resource[.mcp] (RFC 9728),
+  /.well-known/oauth-authorization-server (RFC 8414),
+  /oauth/authorize + /oauth/token + /oauth/revoke + /oauth/register (RFC 7591).
 
 Chạy local bằng HTTP — TLS do Cloudflare Tunnel lo ở ngoài (máy ảo).
 Bảo mật (1.2.2): header CSP/X-Frame-Options/HSTS cho mọi response,
@@ -16,6 +23,7 @@ kết nối WS chưa xác thực (tối đa 100, chờ auth tối đa 5s).
 """
 import asyncio
 import json
+import re
 import time
 from contextlib import asynccontextmanager
 
@@ -30,8 +38,19 @@ from . import VERSION
 from .auth import AuthStore
 from .dashboard import Sessions, dashboard_page, make_dashboard_routes, redirect_root
 from .hub import MachineHub
+from .installers import InstallerStore
 from .mcp_endpoint import AuthFailLimiter, RateLimiter, Router, make_mcp_handler
 from .monitor import MachineMonitor
+from .oauth import OAuthStore
+from .oauth import (
+    authorization_server_metadata,
+    oauth_authorize_get,
+    oauth_authorize_post,
+    oauth_register,
+    oauth_revoke,
+    oauth_token,
+    protected_resource_metadata,
+)
 from .packages import PackageSigner, PackageStore, compare_versions
 from .registry import Registry
 from .security import real_client_ip
@@ -55,11 +74,15 @@ async def _security_headers_middleware(request, call_next):
     inline, không dùng CDN); X-Frame-Options DENY chống clickjacking;
     HSTS bắt buộc HTTPS (Cloudflare lo TLS ở ngoài)."""
     response = await call_next(request)
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
-        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
-        "form-action 'self'")
+    # Trang /oauth/authorize tu dat CSP rieng (form-action cho phep origin
+    # redirect_uri cua client, vd Gemini) - khong ghi de, neu khong trinh
+    # duyet chan redirect sau khi bam Cho phep.
+    if "content-security-policy" not in response.headers:
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
+            "form-action 'self'")
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Strict-Transport-Security"] = (
@@ -82,11 +105,19 @@ def build_app(data_dir, version: str = VERSION,
         "settings": {"enrollment_ttl_seconds": 86400},
     })
     packages_store = JsonStore(f"{data_dir}/packages.json", {"packages": {}})
+    installers_store = JsonStore(f"{data_dir}/installers.json", {"installers": {}})
     audit = AuditLog(f"{data_dir}/audit.jsonl")
     registry = Registry(registry_store)
+    # Gán số thứ tự đăng ký còn thiếu cho máy cũ (đăng ký trước khi có
+    # reg_no, port từ live 1.2.3): xếp theo created_at, không đổi số đã có.
+    registry.ensure_reg_nos()
     auth = AuthStore(auth_store_raw)
     hub = MachineHub()
     packages = PackageStore(packages_store, f"{data_dir}/packages")
+    # Kho file cài đặt tay (trang Tải về, port từ live 1.2.3): Setup .exe,
+    # file Server — tách khỏi kho gói nâng cấp để không dính tới cơ chế
+    # nâng cấp tự động của client.
+    installers = InstallerStore(installers_store, f"{data_dir}/installers")
     # Monitor 1.2.0: ping 10s + stats 5 phút cho dashboard mới.
     monitor = MachineMonitor(registry, hub, audit)
     router = Router(registry, hub, audit, packages=packages)
@@ -104,8 +135,21 @@ def build_app(data_dir, version: str = VERSION,
     # tự tạo lần đầu; KHÔNG commit file này lên git.
     signer = PackageSigner(f"{data_dir}/signing_key.pem")
     sessions = Sessions()
+    # 1.3.0: OAuth 2.0 cho Gemini/MCP client chuẩn (client, code, token
+    # lưu trong data/oauth.json riêng với auth.json).
+    oauth_store_raw = JsonStore(f"{data_dir}/oauth.json", {
+        "settings": {"public_base_url": "https://mango.example.com"},
+        "clients": [], "codes": [], "access_tokens": [], "refresh_tokens": [],
+    })
+    oauth = OAuthStore(oauth_store_raw)
+    # 1.3.0: rate-limit cho /oauth/token — 10 lần xác thực sai / 5 phút /
+    # IP thì khóa 5 phút (chống đoán client_secret / code / refresh token).
+    oauth_token_limiter = AuthFailLimiter(max_failures=10, window_seconds=300,
+                                          block_seconds=300)
+    # 1.3.0: giới hạn đăng ký client động — 10 lần/giờ/IP.
+    oauth_register_limiter = RateLimiter(10, 3600)
 
-    mcp_handler = make_mcp_handler(auth, router, limiter)
+    mcp_handler = make_mcp_handler(auth, router, limiter, oauth)
     dash = make_dashboard_routes()
 
     async def health(request):
@@ -148,12 +192,29 @@ def build_app(data_dir, version: str = VERSION,
             # 1.2.2: chấp nhận cả secret cũ trong grace 24h sau khi xoay.
             rec, via_previous = registry.verify_machine_grace(machine_id, secret)
             if rec is None:
-                audit.append("ws.auth_failed", machine_id=machine_id, ok=False,
-                             error_code="BAD_MACHINE_CREDENTIAL")
-                await websocket.send_text(json.dumps(
-                    {"type": "error", "error": "BAD_MACHINE_CREDENTIAL"}))
-                await websocket.close(code=4401)
-                return
+                # 1.2.3 (port từ live): khôi phục máy cũ — máy trình đúng
+                # mã máy hợp lệ (mango_ + 12 hex) nhưng Server không có
+                # bản ghi (registry bị mất) thì tự tạo bản ghi PENDING
+                # thay vì từ chối. Quản trị viên duyệt trên dashboard thì
+                # máy trở lại đúng mã cũ. Chỉ áp dụng khi CHƯA có bản ghi
+                # (không ghi đè máy đã có, tránh cướp mã máy) và secret
+                # không rỗng. Thêm giới hạn của repo 1.2.2: không tạo
+                # thêm pending khi đã đủ số máy chờ duyệt tối đa.
+                if (secret and registry.get(machine_id) is None
+                        and re.fullmatch(r"mango_[0-9a-f]{12}", machine_id)
+                        and registry.pending_count()
+                        < auth.get_max_pending_machines()):
+                    rec = registry.enroll(name=machine_id, version="",
+                                          secret=secret, machine_id=machine_id)
+                    audit.append("ws.auto_pending", machine_id=machine_id,
+                                 ok=True)
+                else:
+                    audit.append("ws.auth_failed", machine_id=machine_id, ok=False,
+                                 error_code="BAD_MACHINE_CREDENTIAL")
+                    await websocket.send_text(json.dumps(
+                        {"type": "error", "error": "BAD_MACHINE_CREDENTIAL"}))
+                    await websocket.close(code=4401)
+                    return
             await hub.register(machine_id, websocket)
             ws_pending["count"] -= 1
             pending_counted = False
@@ -301,12 +362,34 @@ def build_app(data_dir, version: str = VERSION,
         Route("/api/agent-tokens", dash["agent_token_create"], methods=["POST"]),
         Route("/api/agent-tokens/{token_id}/{action}", dash["agent_token_action"],
               methods=["POST"]),
+        # 1.3.0: OAuth client cho Gemini/MCP client chuẩn.
+        Route("/api/oauth-clients", dash["oauth_client_list"], methods=["GET"]),
+        Route("/api/oauth-clients", dash["oauth_client_create"], methods=["POST"]),
+        Route("/api/oauth-clients/{client_id}/{action}", dash["oauth_client_action"],
+              methods=["POST"]),
+        Route("/api/oauth-settings", dash["oauth_settings_get"], methods=["GET"]),
+        Route("/api/oauth-settings", dash["oauth_settings_set"], methods=["POST"]),
         Route("/api/audit", dash["audit_list"], methods=["GET"]),
+        # 1.2.3 (port từ live): sao lưu/khôi phục registry, khởi động lại
+        # Server, xem log Server.
+        Route("/api/backup/registry", dash["backup_registry"], methods=["GET"]),
+        Route("/api/server/registry/restore", dash["server_registry_restore"],
+              methods=["POST"]),
+        Route("/api/server/restart", dash["server_restart"], methods=["POST"]),
+        Route("/api/server/logs", dash["server_logs"], methods=["GET"]),
         Route("/api/packages", dash["packages_list"], methods=["GET"]),
         Route("/api/packages", dash["packages_upload"], methods=["POST"]),
         Route("/api/packages/{version}", dash["packages_delete"],
               methods=["DELETE"]),
         Route("/api/packages/{version}/download", dash["packages_download"],
+              methods=["GET"]),
+        # 1.2.3 (port từ live): trang Tải về — file cài đặt tay.
+        Route("/api/downloads", dash["downloads"], methods=["GET"]),
+        Route("/api/installers", dash["installers_list"], methods=["GET"]),
+        Route("/api/installers", dash["installers_upload"], methods=["POST"]),
+        Route("/api/installers/{name}", dash["installers_delete"],
+              methods=["DELETE"]),
+        Route("/api/installers/{name}/download", dash["installers_download"],
               methods=["GET"]),
         # 1.2.2: khóa công khai Ed25519 (public) để client verify gói.
         Route("/api/packages/signing-key", dash["signing_key"], methods=["GET"]),
@@ -314,6 +397,19 @@ def build_app(data_dir, version: str = VERSION,
         # 1.2.2: máy tự xoay secret (xác thực bằng secret hiện tại).
         Route("/api/machine/rotate-secret", dash["rotate_secret_self"],
               methods=["POST"]),
+        # 1.3.0: OAuth 2.0 — metadata discovery (RFC 8414 + RFC 9728)
+        # và các endpoint authorize/token/revoke/register (RFC 7591).
+        Route("/.well-known/oauth-protected-resource",
+              protected_resource_metadata, methods=["GET"]),
+        Route("/.well-known/oauth-protected-resource/mcp",
+              protected_resource_metadata, methods=["GET"]),
+        Route("/.well-known/oauth-authorization-server",
+              authorization_server_metadata, methods=["GET"]),
+        Route("/oauth/register", oauth_register, methods=["POST"]),
+        Route("/oauth/authorize", oauth_authorize_get, methods=["GET"]),
+        Route("/oauth/authorize", oauth_authorize_post, methods=["POST"]),
+        Route("/oauth/token", oauth_token, methods=["POST"]),
+        Route("/oauth/revoke", oauth_revoke, methods=["POST"]),
         WebSocketRoute("/ws", ws_handler),
     ], lifespan=_lifespan, middleware=[
         Middleware(BaseHTTPMiddleware, dispatch=_security_headers_middleware),
@@ -329,12 +425,16 @@ def build_app(data_dir, version: str = VERSION,
     app.state.hub = hub
     app.state.monitor = monitor
     app.state.packages = packages
+    app.state.installers = installers
     app.state.signer = signer
     app.state.router = router
     app.state.limiter = limiter
     app.state.enroll_limiter = enroll_limiter
     app.state.login_limiter = login_limiter
     app.state.enroll_success_limiter = enroll_success_limiter
+    app.state.oauth = oauth
+    app.state.oauth_token_limiter = oauth_token_limiter
+    app.state.oauth_register_limiter = oauth_register_limiter
     app.state.sessions = sessions
     return app
 

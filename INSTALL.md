@@ -15,7 +15,7 @@ installers yourself, see [`BUILD.md`](BUILD.md).
 
 ## 1. Install Mango Server
 
-1. Copy `MangoServer-Setup-1.2.2.exe` to the server machine and
+1. Copy `MangoServer-Setup-1.3.0.exe` to the server machine and
    double-click it. Approve the administrator prompt.
 2. Enter:
    - **Port** — default `8443`.
@@ -37,12 +37,12 @@ installers yourself, see [`BUILD.md`](BUILD.md).
    replaces the password while keeping enrolled machines and tokens.
 5. Open `http://127.0.0.1:8443/dashboard` on the server machine and log
    in with the admin password. `http://127.0.0.1:8443/health` should
-   return `{"status":"ok","version":"1.2.2"}`.
+   return `{"status":"ok","version":"1.3.0"}`.
 
 ### Silent install
 
 ```bat
-MangoServer-Setup-1.2.2.exe /SILENT /PORT:8443 /DATADIR:C:\MangoMCPServer\data /ADMINPASSWORD:<your-admin-password>
+MangoServer-Setup-1.3.0.exe /SILENT /PORT:8443 /DATADIR:C:\MangoMCPServer\data /ADMINPASSWORD:<your-admin-password>
 ```
 
 Omit `/ADMINPASSWORD:` to get a random generated password (shown in the
@@ -66,7 +66,7 @@ a reverse proxy with TLS, not directly on a public IP.
 
 - Dashboard: `http://127.0.0.1:8443/dashboard` (or your public URL).
 - Health: `http://127.0.0.1:8443/health` →
-  `{"status":"ok","version":"1.2.2"}`.
+  `{"status":"ok","version":"1.3.0"}`.
 - After a reboot the server must come back by itself (Scheduled Task
   `MangoServer`, SYSTEM, "At startup"). No login is needed.
 

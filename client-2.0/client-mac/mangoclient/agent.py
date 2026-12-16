@@ -1,4 +1,4 @@
-"""Agent client macOS 2.2.2: nối máy Mac ra Mango Server bằng WebSocket.
+"""Agent client macOS 2.2.4: nối máy Mac ra Mango Server bằng WebSocket.
 
 Cung giao thuc voi ban Windows 2.2.1 (kem co che tu sua loi cua
 MangoMCP 0.15.0, xem muc 10); khac biet: secret luu trong
@@ -6,10 +6,12 @@ Keychain macOS (thay vi DPAPI), updater chay lai qua launchd, engine
 la mangoengine macOS (xem README-macOS.md).
 
 Luồng chạy:
-1. Nếu chưa enroll: enroll bằng MÃ ĐĂNG KÝ (POST /api/enroll, cần
-   --enroll-token hoặc MANGO_ENROLL_TOKEN). Từ 2.2.1 KHÔNG còn tự
-   enroll bằng URL (Server 1.2.2 đã xóa /api/enroll-request) — máy
-   chưa có mã thì dừng và báo rõ cách lấy mã trên dashboard.
+1. Nếu chưa enroll: TỰ enroll KHÔNG CẦN MÃ (2.2.4: POST /api/enroll
+   không có enrollment_token) — máy mới vào trạng thái pending,
+   client ghi log chờ duyệt và vẫn nối/chờ; quản trị viên duyệt
+   trên dashboard thì máy mới nhận lệnh được. Mã đăng ký
+   (--enroll-token / MANGO_ENROLL_TOKEN) chỉ còn là tùy chọn
+   truyền qua cho Server cũ còn bắt mã.
 2. Mở WebSocket tới Server, xác thực bằng machine_id + secret.
 3. Gửi heartbeat ~30s (kèm bản local, Agent có đang nối không,
    client_version + allowed_tools — §2.2).
@@ -102,8 +104,15 @@ def _save_credential(config, data, machine_name: str):
     config.set_machine_secret(data["secret"])
     if machine_name:
         config.data["machine_name"] = machine_name
+    # Ma dang ky cu (neu con trong config) la stale sau khi enroll
+    # xong — xoa han, khong de lai trong file.
+    config.data.pop("enrollment_token", None)
     config.save()
     log(f"Enroll xong: machine_id={data['machine_id']}, trang thai={data.get('status')}")
+    if str(data.get("status") or "pending").lower() == "pending":
+        log("Dang cho quan tri vien duyet may tren dashboard "
+            "(pending approval) — client van chay va tu noi lai, "
+            "duyet xong may se nhan lenh duoc ngay.")
 
 
 def migrate_secret_to_keychain(config) -> bool:
@@ -127,15 +136,24 @@ def migrate_secret_to_keychain(config) -> bool:
     return True
 
 
-def enroll(config, enrollment_token: str, machine_name: str, version: str = ""):
-    """Đổi mã đăng ký lấy credential máy bền vững (1.0, giữ nguyên)."""
-    if not enrollment_token:
-        raise ValueError("Thieu ma dang ky (enrollment token)")
-    data = _post_json(config.server_enroll_url, {
-        "enrollment_token": enrollment_token,
+def enroll(config, enrollment_token: str = "", machine_name: str = "",
+           version: str = ""):
+    """Enroll lay credential may ben vung (2.2.4: khong can ma).
+
+    Mac dinh enroll KHONG can ma dang ky: payload khong co
+    enrollment_token, Server tao may o trang thai pending cho
+    quan tri vien duyet tren dashboard. Chi khi enrollment_token
+    khac rong (nguoi cai truyen --enroll-token / MANGO_ENROLL_TOKEN
+    cho Server cu con bat ma) thi moi gui kem ma do.
+    """
+    payload = {
         "machine_name": machine_name or config.data.get("machine_name", ""),
         "version": version,
-    })
+    }
+    token = str(enrollment_token or "").strip()
+    if token:
+        payload["enrollment_token"] = token
+    data = _post_json(config.server_enroll_url, payload)
     if not data.get("ok"):
         raise RuntimeError(f"Enroll that bai: {data.get('error', 'unknown')}")
     _save_credential(config, data, machine_name)
@@ -620,6 +638,12 @@ class ServerLink:
             self._note_server_message()
             self._state = "connected"
             log(f"Da noi Server. Trang thai may: {msg.get('status')}")
+            if str(msg.get("status") or "").lower() == "pending":
+                log("May dang cho quan tri vien duyet tren dashboard "
+                    "(pending approval) — client van chay va cho.")
+            if str(msg.get("status") or "").lower() == "pending":
+                log("May dang cho quan tri vien duyet tren dashboard "
+                    "(pending approval) — client van chay va cho.")
             self._fail_count = 0
             self._escalated = False
             self._url_index = 0  # noi thanh cong -> lan sau thu lai chinh

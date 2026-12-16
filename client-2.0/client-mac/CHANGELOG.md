@@ -1,5 +1,46 @@
 # CHANGELOG — Mango Client macOS
 
+## 2.2.4 — 2026-12-16: enroll khong can ma (codeless), cho duyet tren dashboard
+
+- May moi tu enroll khong can ma dang ky: `run_client.py` khong con
+  dung/bao loi khi thieu ma, `agent.enroll()` khong con bat buoc
+  token va khong gui `enrollment_token` khi khong co ma. May moi
+  vao trang thai pending; client ghi log cho duyet (pending
+  approval) va van chay/cho, duyet tren dashboard la nhan lenh ngay.
+- `--enroll-token` / `MANGO_ENROLL_TOKEN` van giu lam tuy chon truyen
+  qua cho Server cu con bat ma (ke ca field `enrollment_token` trong
+  config do installer ghi khi nguoi cai truyen ma).
+- Cai lai tren may da co identity (machine_id + secret) thi giu
+  nguyen identity, khong enroll lai; `enrollment_token` cu con sot
+  bi xoa sau khi enroll xong va khi cai lai khong truyen ma.
+- `install.sh` khong con huong dan lay/nhap ma dang ky; buoc tiep
+  theo chi con duyet may pending tren dashboard.
+- Sua migration scope: chi mo rong scope cho config truoc 2.2.3;
+  config 2.2.3 da bi dashboard thu hep scope khong bi mo rong lai
+  khi len 2.2.4 (chi cap nhat client_version).
+
+## 2.2.3 — 2026-12-05: mo rong tool macOS (86 tool), sua loi AppleScript -10006
+
+- Scope mac dinh tang 40 -> 86 tool: them run_command, ghi/xoa file,
+  kill_process, mouse_drag/mouse_path, find_text_on_screen,
+  read_window_text, save/run workflow, auto_logon_status,
+  control_login/control_logout, bo desktop_* (21 tool, that tren macOS),
+  ui_click/ui_set_text/ui_get_text/find_controls (qua Accessibility),
+  registry_get/set (qua `defaults`), set_display_resolution
+  (qua displayplacer).
+- Sua loi AppleScript -10006: bien `outLines` doi thanh `resLines`
+  (AppleScript khong phan biet hoa/thuong: `outLines` == `outlines`).
+  list_windows, ui_tree, ui_find gio hoat dong; _ui_elements tra them
+  toa do/kich thuoc (x/y/width/height) de click duoc phan tu.
+- Config cu (2.2.2) tu dong duoc mo rong scope len 86 tool khi len 2.2.3
+  (migration trong ClientConfig._load); desired_scope tu dashboard van
+  co hieu luc thu hep.
+- 14 tool van la stub PLATFORM_UNSUPPORTED: powershell, set_busy_overlay,
+  click_control, click_label, multi_click, set_control_text,
+  get_control_text, user_add, user_remove, user_set_default, switch_user,
+  auto_logon_enable, auto_logon_disable, tunnel_info
+  (config_set_user_password khong thuoc scope Windows).
+
 ## 2.2.2 — 2026-12-03: tu sua loi (self-heal), port tu MangoMCP 0.15.0
 
 Port co che tu sua loi cua client Windows trong MangoMCP 0.15.0 sang

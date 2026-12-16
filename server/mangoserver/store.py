@@ -10,9 +10,23 @@ C:\\MangoMCPServer\\data) để dễ backup bằng cách copy file.
 
 Ghi file theo kiểu nguyên tử (ghi file tạm rồi đổi tên) để không rách file
 khi Server bị tắt đột ngột. Dùng khóa threading để tránh 2 luồng ghi đè.
+
+Bền dữ liệu (1.3.0, P0 — vụ mất registry 04-12):
+- `_load()` FAIL-CLOSED: file đã tồn tại mà hỏng/không đọc được thì
+  Server TỪ CHỐI khởi động (nêu rõ file nào + cách khôi phục) thay vì
+  im lặng trả registry rỗng rồi mất hết máy. Chỉ file chưa từng tồn
+  tại (lần đầu chạy) mới được dùng mặc định trống.
+- Auto-backup: mỗi lần ghi (tối đa 1 bản/giờ/file), copy file hiện tại
+  sang `<data_dir>/backup/` với tên có timestamp, giữ bản mới nhất
+  của mỗi giờ trong 24 giờ + bản mới nhất của mỗi ngày trong 7 ngày.
+  Lỗi backup không bao giờ làm hỏng lần ghi chính.
 """
+import calendar
 import json
 import os
+import re
+import shutil
+import sys
 import threading
 import time
 from pathlib import Path
@@ -22,6 +36,79 @@ def _utcnow_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+# Auto-backup (1.3.0, P0): tối đa 1 bản/giờ/file; giữ 24 bản giờ + 7 bản ngày.
+BACKUP_INTERVAL_SECONDS = 3600
+BACKUP_KEEP_HOURLY = 24
+BACKUP_KEEP_DAILY = 7
+_BACKUP_SUFFIX_RE = re.compile(r"(\d{8}T\d{6}Z)$")
+
+
+class CorruptStoreError(RuntimeError):
+    """File dữ liệu đã có nhưng hỏng/không đọc được (1.3.0, P0).
+
+    Server từ chối khởi động với dữ liệu trống thay vì im lặng mất
+    hết máy — quản trị viên phải khôi phục file từ data/backup/."""
+
+
+def backup_data_file(path, backup_dir=None):
+    """Sao lưu 1 file dữ liệu sang thư mục backup với tên có timestamp
+    (vd registry.json.20261205T010203Z). Trả đường dẫn bản sao, hoặc
+    None nếu file nguồn không tồn tại/rỗng. Không raise — lỗi backup
+    không bao giờ được làm hỏng thao tác chính."""
+    try:
+        src = Path(path)
+        if not src.exists() or src.stat().st_size == 0:
+            return None
+        dest_dir = Path(backup_dir) if backup_dir else src.parent / "backup"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        dest = dest_dir / f"{src.name}.{stamp}"
+        shutil.copyfile(src, dest)
+        prune_backups(dest_dir, src.name)
+        return dest
+    except Exception as exc:  # noqa: BLE001 - backup không được làm hỏng save()
+        print(f"CANH BAO: khong sao luu duoc {path}: {exc}", file=sys.stderr)
+        return None
+
+
+def prune_backups(backup_dir, base_name: str) -> None:
+    """Giữ bản mới nhất của mỗi giờ trong 24 giờ qua + bản mới nhất
+    của mỗi ngày trong 7 ngày qua, xóa phần còn lại. File có tên
+    không đúng định dạng timestamp thì để yên (không xóa file lạ)."""
+    try:
+        files = sorted(Path(backup_dir).glob(f"{base_name}.*"))
+    except OSError:
+        return
+    now = time.time()
+    keep = set()
+    by_hour = {}
+    by_day = {}
+    for f in files:
+        m = _BACKUP_SUFFIX_RE.search(f.name)
+        if not m:
+            continue
+        try:
+            ts = calendar.timegm(time.strptime(m.group(1), "%Y%m%dT%H%M%SZ"))
+        except ValueError:
+            continue
+        hour_key = time.strftime("%Y%m%dT%H", time.gmtime(ts))
+        day_key = time.strftime("%Y%m%d", time.gmtime(ts))
+        if now - ts <= BACKUP_KEEP_HOURLY * 3600:
+            if hour_key not in by_hour or ts > by_hour[hour_key][0]:
+                by_hour[hour_key] = (ts, f)
+        if now - ts <= BACKUP_KEEP_DAILY * 86400:
+            if day_key not in by_day or ts > by_day[day_key][0]:
+                by_day[day_key] = (ts, f)
+    keep.update(f for _, f in by_hour.values())
+    keep.update(f for _, f in by_day.values())
+    for f in files:
+        if f not in keep and _BACKUP_SUFFIX_RE.search(f.name):
+            try:
+                f.unlink()
+            except OSError:
+                pass
+
+
 class JsonStore:
     """Một file JSON: đọc/lười ghi, khóa luồng, ghi nguyên tử."""
 
@@ -29,25 +116,50 @@ class JsonStore:
         self.path = Path(path)
         self._default = default
         self._lock = threading.Lock()
+        self._last_backup_at = 0.0
         self.data = self._load()
 
     def _load(self):
+        # Chưa từng có file: lần đầu chạy, dùng mặc định trống.
+        if not self.path.exists():
+            return json.loads(json.dumps(self._default))
+        # File đã có mà không đọc được / rỗng / không phải JSON hợp lệ:
+        # FAIL-CLOSED (1.3.0, P0) — không bao giờ im lặng trả dữ liệu
+        # trống rồi mất hết máy như vụ 04-12.
         try:
-            if self.path.exists():
-                raw = self.path.read_text(encoding="utf-8-sig")
-                if raw.strip():
-                    loaded = json.loads(raw)
-                    if isinstance(loaded, dict) and isinstance(self._default, dict):
-                        merged = dict(self._default)
-                        merged.update(loaded)
-                        return merged
-                    return loaded
-        except Exception:
-            pass
-        return json.loads(json.dumps(self._default))
+            raw = self.path.read_text(encoding="utf-8-sig")
+        except OSError as exc:
+            raise CorruptStoreError(
+                f"Khong doc duoc {self.path}: {exc}. Server tu choi khoi "
+                f"dong de tranh mat du lieu — khoi phuc file tu thu muc "
+                f"{self.path.parent / 'backup'}.") from exc
+        if not raw.strip():
+            raise CorruptStoreError(
+                f"File {self.path} rong (da ton tai nhung khong co noi "
+                f"dung). Server tu choi khoi dong de tranh mat du lieu — "
+                f"khoi phuc file tu thu muc {self.path.parent / 'backup'}.")
+        try:
+            loaded = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise CorruptStoreError(
+                f"File {self.path} khong phai JSON hop le ({exc}). Server "
+                f"tu choi khoi dong de tranh mat du lieu — khoi phuc file "
+                f"tu thu muc {self.path.parent / 'backup'}.") from exc
+        if isinstance(loaded, dict) and isinstance(self._default, dict):
+            merged = dict(self._default)
+            merged.update(loaded)
+            return merged
+        return loaded
 
     def save(self):
         with self._lock:
+            # Auto-backup (1.3.0, P0): sao lưu bản hiện tại trước khi
+            # ghi đè, tối đa 1 bản/giờ/file. Lỗi backup không làm hỏng
+            # lần ghi chính.
+            now = time.time()
+            if now - self._last_backup_at >= BACKUP_INTERVAL_SECONDS:
+                if backup_data_file(self.path) is not None:
+                    self._last_backup_at = now
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(self.path.suffix + ".tmp")
             tmp.write_text(

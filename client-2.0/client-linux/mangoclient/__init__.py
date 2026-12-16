@@ -1,6 +1,7 @@
-"""Mango Client cho Linux (Ubuntu) 2.2.2 — noi may Linux ra Mango Server.
+"""Mango Client cho Linux (Ubuntu) 2.2.3 — noi may Linux ra Mango Server.
 
-Cung giao thuc voi ban Windows 2.2.1: enroll bang ma dang ky, WebSocket
+Cung giao thuc voi ban Windows 2.2.1: enroll khong can ma (may moi cho duyet tren dashboard; ma dang ky
+chi la tuy chon cho Server cu), WebSocket
 (WSS) + xac thuc machine_id/secret, heartbeat 30s, scope, xoay secret,
 nang cap co verify chu ky Ed25519. Khac biet duy nhat la tang may:
 secret luu trong Secret Service qua `secret-tool` (thay vi DPAPI),
@@ -10,4 +11,4 @@ cai dat bang systemd user service (thay vi Scheduled Task).
 
 Chua duoc test tren may Ubuntu that — xem README-linux.md.
 """
-VERSION = "2.2.2"
+VERSION = "2.2.3"

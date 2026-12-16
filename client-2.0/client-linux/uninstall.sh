@@ -1,5 +1,5 @@
 #!/bin/sh
-# Go cai dat Mango Client Linux 2.2.2.
+# Go cai dat Mango Client Linux 2.2.3.
 #
 # Cach dung (trong thu muc giai nen):
 #   sh uninstall.sh            # hoi xac nhan truoc khi xoa

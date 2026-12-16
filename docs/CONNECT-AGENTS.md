@@ -15,8 +15,8 @@ Máy chủ ví dụ trong tài liệu này: `https://your-server.example.com`
 | Endpoint MCP | `POST https://your-server.example.com/mcp` |
 | Chuẩn | MCP Streamable HTTP, JSON-RPC 2.0, 1 response / request |
 | `MCP-Protocol-Version` | `2025-06-18` |
-| Xác thực | Header `Authorization: Bearer <agent-token>` (token tạo trong dashboard, tab **Token Agent**) |
-| Server | `Mango Server`, version `1.2.2` |
+| Xác thực | Header `Authorization: Bearer <agent-token>` (token tạo trong dashboard, tab **Token Agent**) — hoặc Bearer **OAuth access token** (từ 1.3.0, cho Gemini / MCP client chuẩn, xem mục 8) |
+| Server | `Mango Server`, version `1.3.0` |
 | Tool | 4 tool: `machine_list`, `machine_status`, `machine_call`, `machine_restart` (từ 1.2.2 `machine_upgrade` KHÔNG còn trên MCP — chỉ đẩy nâng cấp được từ dashboard, có xác nhận tay của admin) |
 
 ## 1. Lấy token Agent
@@ -111,7 +111,7 @@ Trả về 4 tool (mục 4). Sau đó gọi tool bằng `tools/call`.
 
 Trả về `{"result": {}}`. Method lạ khác → lỗi JSON-RPC `-32601 Method not found`.
 
-## 4. Danh sách tool (4 tool, bản 1.2.2)
+## 4. Danh sách tool (4 tool, bản 1.3.0)
 
 Kết quả mỗi tool trả về dạng MCP `tools/call` chuẩn:
 `{"content": [{"type": "text", "text": "<JSON>"}], "isError": false}`.
@@ -307,3 +307,73 @@ lại kiểm tra Server trước khi dùng.
 | `MACHINE_OFFLINE` | Máy không nối Server lúc này (client chết / mất mạng). Kiểm tra `client.log` trên máy con. |
 | `TOOL_GROUP_DENIED` | Token thiếu nhóm tool đó, hoặc máy con chặn tool đó trong `server_allowed_tools`. |
 | `UNKNOWN_TOOL` | Gọi tên tool MCP không có (chỉ có 4 tool ở mục 4). |
+
+## 8. OAuth 2.0 — Gemini / MCP client chuẩn (từ 1.3.0)
+
+Gemini (cả bản Enterprise lẫn app consumer) **từ chối bearer token tĩnh**
+khi add MCP server và bắt buộc OAuth 2.0 với client ID + client secret.
+Server 1.3.0 là authorization server OAuth 2.1 theo chuẩn MCP
+(authorization code + PKCE S256 bắt buộc), đồng thời giữ nguyên bearer
+agent token cũ — hai cách xác thực cùng chạy song song trên `/mcp`.
+
+### 8.1 Endpoint
+
+| Mục | URL (thay host bằng host Server của bạn) |
+|---|---|
+| MCP Server URL | `https://your-server.example.com/mcp` |
+| Authorization URL | `https://your-server.example.com/oauth/authorize` |
+| Token URL | `https://your-server.example.com/oauth/token` |
+| Revocation URL | `https://your-server.example.com/oauth/revoke` |
+| Authorization server metadata (RFC 8414) | `https://your-server.example.com/.well-known/oauth-authorization-server` |
+| Protected resource metadata (RFC 9728) | `https://your-server.example.com/.well-known/oauth-protected-resource/mcp` |
+| Dynamic client registration (RFC 7591) | `POST https://your-server.example.com/oauth/register` |
+
+MCP client chuẩn tự discovery: gọi `/mcp` không token trả `401` kèm
+header `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/mcp"`.
+
+### 8.2 Cách 1 — Tạo OAuth client tay (khuyên dùng cho Gemini)
+
+1. Mở dashboard → tab **OAuth (Gemini)** → tạo OAuth client mới:
+   - **Tên:** `Gemini`.
+   - **Máy được chạm:** `["*"]` hoặc chỉ máy cần dùng.
+   - **Nhóm tool:** `read` / `control` / `files` / `admin` (giống token Agent).
+   - **Redirect URI:** để trống cũng được — redirect của Gemini
+     (`https://vertexaisearch.cloud.google.com/oauth-redirect` và
+     `https://oauth-redirect.googleusercontent.com/r/...`) đã được chấp
+     nhận sẵn. Muốn khóa chặt hơn thì nhập đúng redirect URI của tài
+     khoản Gemini của bạn.
+2. **Client secret hiện 1 lần duy nhất** lúc tạo — lưu lại ngay (server
+   chỉ lưu hash scrypt, không lấy lại được).
+3. Trong Gemini → Add MCP server, điền:
+   - **MCP Server URL:** `https://your-server.example.com/mcp`
+   - **Authentication:** OAuth 2.0
+   - **Authorization URL:** `https://your-server.example.com/oauth/authorize`
+   - **Token URL:** `https://your-server.example.com/oauth/token`
+   - **Client ID / Client Secret:** vừa tạo ở trên.
+   - **Scopes:** `read` (hoặc nhóm tool đã gắn cho client).
+4. Gemini mở trang đăng nhập của Server — đăng nhập bằng **mật khẩu quản
+   trị dashboard**, bấm **Cho phép** trên trang xác nhận quyền. Xong:
+   Gemini đổi code lấy access token (hết hạn 1 giờ, tự refresh).
+
+### 8.3 Cách 2 — Gemini tự đăng ký client động (RFC 7591)
+
+Nếu Gemini hỗ trợ dynamic client registration, nó tự `POST /oauth/register`
+với redirect URI của nó (không cần tạo client tay). Khi đó admin vẫn phải
+đăng nhập + bấm **Cho phép** trên trang xác nhận, và **chọn máy + nhóm
+tool** ngay trên trang đó (client động chưa gắn máy sẵn). Client động là
+public client (không có secret) — chỉ dùng được với redirect URI
+localhost hoặc của Google (đã cho phép sẵn).
+
+### 8.4 Bảo mật
+
+- Client secret hash **scrypt** (giống mật khẩu admin), chỉ hiện 1 lần.
+- Authorization code: 1 lần, 10 phút, **PKCE S256 bắt buộc** (từ chối
+  `plain`), redirect URI phải khớp đúng từng ký tự.
+- Access token 1 giờ, refresh token 30 ngày, **xoay khi dùng** (refresh
+  cũ dùng lại là bị từ chối); thu hồi client → mọi token của nó chết ngay.
+- Rate limit: `/oauth/token` 10 lần sai / 5 phút / IP; đăng ký động
+  10 lần / giờ / IP, tối đa 100 client động.
+- Token request phải gửi đúng `resource=https://your-server.example.com/mcp`
+  (RFC 8707) — sai là bị từ chối `invalid_target`.
+- Scope `read`/`control`/`files`/`admin` map đúng nhóm tool của agent
+  token; gọi tool ngoài scope → `TOOL_GROUP_DENIED` như token cũ.

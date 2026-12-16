@@ -7,8 +7,7 @@ ham core/server_tools trong process.
 Khac ban Windows:
 - Khong co session 0 / SYSTEM, khong co GUI agent qua IPC: moi tool
   chay truc tiep trong process (client chay bang launchd user agent).
-- Khong co desktop.py (agent-desktop.exe): 21 tool desktop_* la stub
-  trong core.py, tra PLATFORM_UNSUPPORTED ro rang.
+- Khong co desktop.py (agent-desktop.exe): 21 tool desktop_* da co ban that tren macOS tu 2.2.3 (xem desktop_mac.py, import vao core.py)., tra PLATFORM_UNSUPPORTED ro rang.
 - CURRENT_AUTH khong ton tai tren macOS (khong co MCP client): chi
   con cong quyen may (config.permission) trong core.require().
 

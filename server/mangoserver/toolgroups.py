@@ -19,7 +19,7 @@ TOOL_GROUPS = {
         "mango_status", "system_info", "list_processes", "display_inventory",
         "list_windows", "screenshot", "screen_preview", "get_pixel_color",
         "clipboard_get_text", "list_directory", "read_text_file",
-        "search_files", "stat_file", "lock_status",
+        "search_files", "stat_file", "lock_status", "tunnel_info",
         "control_status", "user_list", "auto_logon_status",
         "ui_tree", "ui_find", "ui_get_text", "find_controls",
         "get_control_text", "desktop_status", "desktop_snapshot",

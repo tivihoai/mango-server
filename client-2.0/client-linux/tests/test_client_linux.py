@@ -56,17 +56,17 @@ def _call_text(local, name, args=None):
 
 
 class TestVersionConsistency(unittest.TestCase):
-    def test_all_versions_are_2_2_2(self):
+    def test_all_versions_are_2_2_3(self):
         from mangoclient import VERSION as client_version
         from mangoengine import core, server_tools
-        self.assertEqual(client_version, "2.2.2")
-        self.assertEqual(core.VERSION, "2.2.2")
-        self.assertEqual(server_tools.VERSION, "2.2.2")
+        self.assertEqual(client_version, "2.2.3")
+        self.assertEqual(core.VERSION, "2.2.3")
+        self.assertEqual(server_tools.VERSION, "2.2.3")
 
     def test_config_reports_running_version(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = _make_config(d)
-            self.assertEqual(cfg.client_version, "2.2.2")
+            self.assertEqual(cfg.client_version, "2.2.3")
 
 
 class TestLinuxConfig(unittest.TestCase):
@@ -269,7 +269,7 @@ class TestDirectEngine(unittest.TestCase):
             self.assertTrue(local.initialize())
             result = local.call_tool("mango_status", {})
             text = result["content"][0]["text"]
-            self.assertEqual(json.loads(text)["version"], "2.2.2")
+            self.assertEqual(json.loads(text)["version"], "2.2.3")
 
     def test_windows_only_tools_return_platform_unsupported(self):
         with tempfile.TemporaryDirectory() as d:
@@ -346,7 +346,7 @@ class TestShellScripts(unittest.TestCase):
 
     def test_install_mentions_new_version(self):
         text = (CLIENT_LINUX_DIR / "install.sh").read_text(encoding="utf-8")
-        self.assertIn("2.2.2", text)
+        self.assertIn("2.2.3", text)
         self.assertIn("mango-client.service", text)
 
     def test_service_file_valid_sections(self):
@@ -418,8 +418,55 @@ class TestRunClientHelp(unittest.TestCase):
             capture_output=True, text=True, timeout=30,
             cwd=str(CLIENT_LINUX_DIR))
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("2.2.2", proc.stdout)
+        self.assertIn("2.2.3", proc.stdout)
 
+
+
+class TestCodelessEnroll(unittest.TestCase):
+    def _enroll_with_fake_server(self, token, **overrides):
+        from unittest import mock
+        from mangoclient import agent
+        captured = {}
+        def fake_post(url, payload):
+            captured["url"] = url
+            captured["payload"] = payload
+            return {"ok": True, "machine_id": "m-new",
+                    "secret": "s-new", "status": "pending"}
+        with tempfile.TemporaryDirectory() as td:
+            cfg = _make_config(td, machine_id="", machine_secret="",
+                               **overrides)
+            with mock.patch.object(agent, "_post_json", fake_post):
+                data = agent.enroll(cfg, token, "may-moi", "")
+            saved = json.loads(
+                (Path(td) / "server-client.json").read_text(encoding="utf-8"))
+        return captured, data, cfg, saved
+
+    def test_enroll_without_code_omits_token_and_clears_stale(self):
+        captured, data, cfg, saved = self._enroll_with_fake_server(
+            "", enrollment_token="ma-cu-stale")
+        self.assertNotIn("enrollment_token", captured["payload"])
+        self.assertEqual(data["status"], "pending")
+        self.assertEqual(cfg.data["machine_id"], "m-new")
+        self.assertNotIn("enrollment_token", cfg.data)
+        self.assertNotIn("enrollment_token", saved)
+
+    def test_enroll_with_code_passes_token_for_old_server(self):
+        captured, data, cfg, saved = self._enroll_with_fake_server("ma-cu")
+        self.assertEqual(captured["payload"]["enrollment_token"], "ma-cu")
+        self.assertNotIn("enrollment_token", saved)
+
+    def test_run_client_and_installer_need_no_code(self):
+        root = CLIENT_LINUX_DIR
+        run = (root / "run_client.py").read_text(encoding="utf-8")
+        self.assertNotIn("Chua enroll va khong co ma dang ky", run)
+        self.assertIn("tu enroll khong can ma", run)
+        self.assertIn("pending", run)
+        install = (root / "install.sh").read_text(encoding="utf-8")
+        self.assertIn("Khong can ma dang ky", install)
+        self.assertNotIn("lay ma dang ky tren dashboard", install)
+        # Cai lai giu identity + xoa ma cu: logic trong install.sh.
+        self.assertIn('cfg.pop("enrollment_token", None)', install)
+        self.assertIn('cfg.get("machine_id")', install)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

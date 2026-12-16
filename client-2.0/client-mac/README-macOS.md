@@ -1,7 +1,8 @@
-# Mango Client macOS 2.2.2
+# Mango Client macOS 2.2.4
 
 Client macOS cho Mango Server — cùng giao thức với bản Windows 2.2.1
-(enroll bằng mã đăng ký, WebSocket WSS + xác thực machine_id/secret,
+(enroll không cần mã — máy mới chờ duyệt trên dashboard;
+mã đăng ký chỉ là tùy chọn cho Server cũ, WebSocket WSS + xác thực machine_id/secret,
 heartbeat 30s, scope theo máy, tự xoay secret 90 ngày, nâng cấp có
 verify chữ ký Ed25519), chỉ khác tầng máy: secret lưu trong Keychain,
 engine chạy bằng lệnh macOS, cài đặt bằng launchd.
@@ -21,15 +22,19 @@ engine chạy bằng lệnh macOS, cài đặt bằng launchd.
   nếu chưa có: cài từ [python.org](https://www.python.org/downloads/macos/)
   hoặc `brew install python`.
 - Mạng tới được Mango Server (URL + port, xem dashboard).
-- Mã đăng ký (lấy trên dashboard → tab Đăng ký → Tạo mã mới).
+- **Không cần mã đăng ký**: client tự enroll, máy mới ở trạng thái
+  pending chờ quản trị viên duyệt trên dashboard. Chỉ khi nối
+  Server cũ còn bắt mã mới cần `--enroll-token <ma>` (hoặc biến
+  môi trường `MANGO_ENROLL_TOKEN`).
 - Quyền cài: **không cần sudo** — mọi thứ nằm trong thư mục của user.
 
 ## Cài đặt (khuyên dùng)
 
 ```sh
-# 1. Giải nén MangoClient-2.2.2-macOS.zip, vào thư mục vừa giải nén.
-# 2. Chạy install.sh (thay URL Server + mã đăng ký thật):
-sh install.sh --server-url https://your-server.example.com:8443 --enroll-token <ma-dang-ky>
+# 1. Giải nén MangoClient-2.2.4-macOS.zip, vào thư mục vừa giải nén.
+# 2. Chạy install.sh (thay URL Server thật; KHÔNG cần mã đăng ký):
+sh install.sh --server-url https://your-server.example.com:8443
+# Server cũ còn bắt mã thì thêm: --enroll-token <ma-dang-ky>
 ```
 
 Script sẽ:
@@ -38,8 +43,9 @@ Script sẽ:
    (`python3 -m pip install --user ...`).
 2. Chép code vào `~/Applications/MangoClient` (đổi bằng `--install-dir`).
 3. Tạo/cập nhật `~/Library/Application Support/MangoClient/server-client.json`
-   (ghi Server URL + mã đăng ký; **giữ lại** file cũ nếu đã có — không
-   ghi đè machine_id/secret).
+   (ghi Server URL; **giữ lại** file cũ nếu đã có — cài lại trên máy
+   đã enroll thì giữ nguyên machine_id/secret, không enroll lại,
+   và xóa `enrollment_token` cũ còn sót).
 4. Đăng ký launchd `com.mango.client` (chạy lúc đăng nhập, tự chạy lại
    khi crash) và chạy client ngay.
 
@@ -66,10 +72,11 @@ cp server-client.example.json ~/Library/Application\ Support/MangoClient/server-
 # Sửa "server_host": "your-server.example.com" thành host thật, giữ use_tls=true.
 chmod 600 ~/Library/Application\ Support/MangoClient/server-client.json
 
-# 4. Enroll lần đầu (cần mã đăng ký):
-python3 ~/Applications/MangoClient/run_client.py --enroll-token <ma-dang-ky>
-# Enroll xong, client tự nối Server. Máy mới ở trạng thái pending —
-# quản trị viên duyệt trên dashboard thì máy mới nhận lệnh được.
+# 4. Enroll lần đầu (KHÔNG cần mã đăng ký — cứ chạy):
+python3 ~/Applications/MangoClient/run_client.py
+# Client tự enroll không cần mã, ghi log chờ duyệt; máy mới ở trạng
+# thái pending — quản trị viên duyệt trên dashboard thì máy mới
+# nhận lệnh được. Server cũ còn bắt mã: thêm --enroll-token <ma>.
 
 # 5. Đăng ký chạy lúc đăng nhập (launchd) — tạo file
 #    ~/Library/LaunchAgents/com.mango.client.plist với nội dung mẫu dưới đây
@@ -128,9 +135,9 @@ tail -20 ~/Library/Logs/MangoClient/client.log
 #    Phải thấy "Da noi Server." (và "Enroll xong" nếu vừa enroll).
 launchctl list com.mango.client
 
-# 2. Dashboard: máy hiện online, đúng tên, đúng bản 2.2.2.
+# 2. Dashboard: máy hiện online, đúng tên, đúng bản 2.2.4.
 
-# 3. Thử vài tool từ dashboard / Server (theo scope mặc định 40 tool):
+# 3. Thử vài tool từ dashboard / Server (theo scope mặc định 86 tool):
 #    - system_info, list_processes, list_windows, screenshot
 #    - mouse_move / keyboard_type (sau khi cấp Accessibility)
 #    - clipboard_get_text / clipboard_set_text
@@ -145,6 +152,25 @@ launchctl list com.mango.client
 - **Bằng tay:** giải nén gói mới, chạy lại `install.sh` (giữ nguyên
   config cũ), hoặc chép đè code vào `~/Applications/MangoClient` rồi
   `launchctl kickstart -k gui/$(id -u)/com.mango.client`.
+
+## Mo rong tool 2.2.3 (86 tool)
+
+Tu 2.2.3, scope mac dinh co 86 tool, gan bang
+Windows (100 tool). Nhom moi:
+
+- `run_command` (zsh mac dinh), ghi/xoa file, kill_process.
+- Bo `desktop_*` (21 tool): tim/click/go/chon/cuon/chu so theo nhan
+  (label) - `desktop_snapshot` gan nhan 1..N cho phan tu, cac lenh
+  khac dung nhan do. Xem `mangoengine/desktop_mac.py`.
+- `ui_click`, `ui_set_text`, `ui_get_text`, `find_controls`: qua
+  Accessibility (can quyen Accessibility cho Python).
+- `registry_get` / `registry_set`: anh xa sang `defaults`
+  (path = domain, vd `com.apple.dock`; name = key; reg_type SZ ->
+  -string, DWORD -> -int).
+- `set_display_resolution`: can `brew install displayplacer`.
+
+Config cu (2.2.2) tu dong mo rong scope khi len 2.2.3; dashboard van
+thu hep duoc bang desired_scope.
 
 ## Tự sửa lỗi (self-heal, 2.2.2 — port từ MangoMCP 0.15.0)
 
@@ -244,7 +270,7 @@ Stub rõ ràng (trả `PLATFORM_UNSUPPORTED`, không crash) — mở dashboard
 
 | Triệu chứng | Cách xử lý |
 |---|---|
-| `Chua enroll va khong co ma dang ky.` | Lấy mã trên dashboard (tab Đăng ký → Tạo mã mới), chạy `python3 ~/Applications/MangoClient/run_client.py --enroll-token <ma>` |
+| Log `Dang cho quan tri vien duyet may tren dashboard (pending approval)` | Bình thường với máy mới: vào dashboard duyệt máy pending; client vẫn chạy và tự nối, duyệt xong nhận lệnh ngay, không cần mã/khởi động lại |
 | `XAC THUC THAT BAI (BAD_MACHINE_CREDENTIAL)` | Máy chưa được duyệt / secret bị thu hồi — duyệt máy trên dashboard rồi đợi client tự nối lại (backoff, không cần khởi động lại) |
 | `Khong noi duoc Server` | Kiểm tra mạng + URL Server trong config; `curl -I https://host:8443` |
 | `SSL: CERTIFICATE_VERIFY_FAILED` | Cài `certifi` (`python3 -m pip install --user certifi`) rồi chạy lại; client tự trỏ `SSL_CERT_FILE` về certifi nếu có |
@@ -257,7 +283,7 @@ Stub rõ ràng (trả `PLATFORM_UNSUPPORTED`, không crash) — mở dashboard
 ## Cấu trúc gói
 
 ```text
-MangoClient-2.2.2-macOS.zip        (flat — không có thư mục gốc, giống gói Windows,
+MangoClient-2.2.4-macOS.zip        (flat — không có thư mục gốc, giống gói Windows,
                                      để đường nâng cấp tự động copy đè đúng chỗ)
 ├── install.sh                     (cài đặt, +x)
 ├── uninstall.sh                   (gỡ cài đặt, +x)
@@ -266,13 +292,13 @@ MangoClient-2.2.2-macOS.zip        (flat — không có thư mục gốc, giốn
 ├── server-client.example.json     (mẫu config — host để trống, không có host thật)
 ├── run_client.py                  (điểm chạy chính)
 ├── mangoclient/
-│   ├── __init__.py                (VERSION = "2.2.2")
+│   ├── __init__.py                (VERSION = "2.2.4")
 │   ├── agent.py                   (WebSocket/heartbeat/upgrade/xoay secret — như Windows,
 │   │                               chỉ khác migrate secret sang Keychain;
 │   │                               + tự sửa lỗi 2.2.2: watchdog, dispatch nền,
 │   │                               fallback, file heartbeat)
 │   ├── selfheal.py                (Watchdog + HeartbeatFile + load_settings, stdlib only)
-│   ├── config.py                  (config + scope mặc định macOS 40 tool + selfheal)
+│   ├── config.py                  (config + scope mặc định macOS 86 tool + selfheal)
 │   ├── ed25519_verify.py          (verify chữ ký Ed25519, y hệt bản Windows)
 │   └── updater.py                 (updater macOS: cp -R + launchctl kickstart)
 ├── tests/
