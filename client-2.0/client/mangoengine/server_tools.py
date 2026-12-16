@@ -18,7 +18,7 @@ import platform
 from . import autologon, core, gui, users
 from .errors import MangoError
 
-VERSION = "2.2.2"
+VERSION = "2.2.3"
 
 
 def _users(config):

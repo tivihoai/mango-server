@@ -1,10 +1,11 @@
-﻿# Cai dat Mango Client 2.2.2 len may con Windows.
+﻿# Cai dat Mango Client 2.2.3 len may con Windows.
 # Chay sau khi MangoClient-Setup.exe giai nen goi (hoac chay truc tiep):
 #   powershell -ExecutionPolicy Bypass -File .\install_client.ps1 `
 #     -MangoMCPDir "<thu muc goi MangoMCP Full da giai nen>" `
-#     -ClientSrc "<thu muc code client 2.1.1>" `
+#     -ClientSrc "<thu muc code client>" `
 #     -GuiUser "<tai khoan dung de dieu khien giao dien>" `
-#     -GuiPassword "<mat khau cua tai khoan do>"
+#     (mat khau GUI truyen qua bien moi truong MANGO_GUI_PASSWORD,
+#      KHONG qua command line de khong lo trong transcript/process list)
 # (2.2.2: KHONG can ma dang ky — may tu enroll, hien pending tren
 #  dashboard cho Quan tri vien duyet. Tham so -EnrollToken cu van duoc
 #  nhan de tuong thich lenh cai cu nhung bi BO QUA.)
@@ -50,7 +51,7 @@
 #     co thi lay thu muc python tu goi MangoMCP Full ra C:\MangoClient\python
 #     (chi lay runtime, KHONG cai MangoMCP).
 #  2. Dung client cu (2.0.0) + xoa Task cu (de nang cap tai cho, khong khoa file).
-#  3. Copy code Client 2.1.1 vao C:\MangoClient\ (ghi de code cu; GIU LAI
+#  3. Copy code Client vao C:\MangoClient\ (ghi de code cu; GIU LAI
 #     server-client.json neu da co).
 #  3b. Copy agent-desktop.exe + MangoOverlay.exe vao C:\MangoClient\bin\.
 #  4. Kiem tra thu vien websockets (client can de noi WebSocket ra Server).
@@ -81,6 +82,11 @@ param(
     [int]$ServerPort = 0
 )
 $ErrorActionPreference = "Stop"
+# 2.2.3: mat khau GUI doc tu bien moi truong (Setup.exe dat), xoa ngay
+# sau khi doc. -GuiPassword van nhan de tuong thich lenh cai cu nhung
+# KHONG nen dung vi lo tren command line/transcript.
+if (-not $GuiPassword -and $env:MANGO_GUI_PASSWORD) { $GuiPassword = $env:MANGO_GUI_PASSWORD }
+$env:MANGO_GUI_PASSWORD = $null
 
 # Ghi log cai dat ra file de xem lai loi (cua so PowerShell tat la mat).
 # Log o %TEMP%\MangoClient-install.log - neu cai loi, mo file nay xem.
@@ -112,11 +118,22 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 if ([string]::IsNullOrWhiteSpace($ClientSrc)) { $ClientSrc = Split-Path -Parent $MyInvocation.MyCommand.Path }
 if (-not (Test-Path "$ClientSrc\run_client.py")) {
-    Fail "Khong thay code client 2.1.1 tai $ClientSrc (thieu run_client.py)."
+    Fail "Khong thay code client tai $ClientSrc (thieu run_client.py)."
 }
 if (-not (Test-Path "$ClientSrc\gui_agent.py")) {
-    Fail "Khong thay code client 2.1.1 tai $ClientSrc (thieu gui_agent.py)."
+    Fail "Khong thay code client tai $ClientSrc (thieu gui_agent.py)."
 }
+# 2.2.3: doc version tu goi nguon NGAY tu dau (truoc khi siet ACL o
+# buoc 6) - buoc 8 khong duoc doc file trong InstallDir nua vi ACL
+# SYSTEM+Administrators co the chan ca tien trinh cai (loi 2.2.2).
+$clientVersion = "2.2.3"
+try {
+    $srcInit = "$ClientSrc\mangoclient\__init__.py"
+    if (Test-Path $srcInit) {
+        $vm = Select-String -Path $srcInit -Pattern 'VERSION\s*=\s*"([^"]+)"' -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($vm -and $vm.Matches.Count -gt 0) { $clientVersion = $vm.Matches[0].Groups[1].Value }
+    }
+} catch { }
 
 # Server host: uu tien -ServerHost do C# truyen (ban chuan truyen host mac
 # dinh, ban CustomHost truyen host nguoi cai nhap); neu khong truyen thi
@@ -126,9 +143,14 @@ if (-not (Test-Path "$ClientSrc\gui_agent.py")) {
 # 2.1.8 (CustomHost): neu truyen -ServerHost thi dung host/cong do
 # (vd -ServerHost "192.168.1.10" -ServerPort 8443).
 $ServerUrl = ""
+$oldServerHost = ""
 if (-not [string]::IsNullOrWhiteSpace($ServerHost)) {
     $ServerHost = $ServerHost.Trim() -replace '^https?://', '' -replace '/.*$', ''
-    if ($ServerHost -match '\s') { Fail "Dia chi Server khong hop le (co khoang trang): $ServerHost" }
+    if ($ServerHost -match '[\s/_@]') { Fail "Dia chi Server khong hop le: $ServerHost" }
+    $hostLower = $ServerHost.ToLowerInvariant()
+    if ($hostLower -eq "example.com" -or $hostLower.EndsWith(".example.com") -or $hostLower.StartsWith("your-server.") -or $hostLower -eq "your-server") {
+        Fail "Server host '$ServerHost' la dia chi VI DU, may se khong noi duoc. Hay nhap hostname that cua Mango Server (vd mangomcpserver.ten-mien-cua-ban) roi cai lai."
+    }
     if ($ServerPort -le 0) { $ServerPort = 8443 }
     if ($ServerPort -lt 1 -or $ServerPort -gt 65535) { Fail "Cong Server khong hop le (phai la so 1..65535): $ServerPort" }
     $ServerUrl = "https://${ServerHost}:$ServerPort"
@@ -143,14 +165,22 @@ else {
             $oldCfg = Get-Content $oldCfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
             if ($oldCfg -and $oldCfg.server_host -and ([string]$oldCfg.server_host).Trim()) {
                 $oh = ([string]$oldCfg.server_host).Trim()
+                $oldServerHost = $oh
+                $ohLower = $oh.ToLowerInvariant()
+                if ($ohLower -eq "example.com" -or $ohLower.EndsWith(".example.com") -or $ohLower.StartsWith("your-server.")) {
+                    Warn "Config cu dang tro vao host vi du ($oh) - bo qua, can nhap Server hostname that."
+                    $oh = ""
+                }
                 $op = 8443
                 if ($oldCfg.server_port) { $op = [int]$oldCfg.server_port }
                 if ($op -le 0) { $op = 8443 }
                 $otls = $true
                 if ($null -ne $oldCfg.use_tls) { $otls = [bool]$oldCfg.use_tls }
-                $oscheme = if ($otls) { "https" } else { "http" }
-                $ServerUrl = "${oscheme}://${oh}:$op"
-                Write-Host "Khong truyen -ServerHost: giu Server cu trong server-client.json ($ServerUrl)."
+                if ($oh) {
+                    $oscheme = if ($otls) { "https" } else { "http" }
+                    $ServerUrl = "${oscheme}://${oh}:$op"
+                    Write-Host "Khong truyen -ServerHost: giu Server cu trong server-client.json ($ServerUrl)."
+                }
             }
         } catch { }
     }
@@ -163,7 +193,7 @@ try { $uri = [System.Uri]$ServerUrl.Trim() } catch { Fail "Dia chi Server khong 
 $serverHost = $uri.Host
 $useTls = ($uri.Scheme -eq "https")
 if ($uri.IsDefaultPort) { $serverPort = if ($useTls) { 8443 } else { 80 } } else { $serverPort = $uri.Port }
-Write-Host "Mango Client 2.2.2 - cai dat cho may '$MachineName', Server $serverHost`:$serverPort (TLS: $useTls)"
+Write-Host "Mango Client $clientVersion - cai dat cho may '$MachineName', Server $serverHost`:$serverPort (TLS: $useTls)"
 if ($GuiUser) { Write-Host "Tai khoan dieu khien giao dien se luu: $GuiUser (mat khau KHONG hien o day)" }
 
 $clientJsonPath = "$InstallDir\server-client.json"
@@ -260,8 +290,8 @@ if (Test-Path "$InstallDir\run_client_log.bat") {
     try { Remove-Item "$InstallDir\run_client_log.bat" -Force -ErrorAction SilentlyContinue; Ok "Da xoa run_client_log.bat cu (2.1.1 khong dung file nay)." } catch { }
 }
 
-# ---------- 3. Copy code Client 2.1.1 ----------
-Step "3/8 - Copy code Client 2.1.1 vao $InstallDir"
+# ---------- 3. Copy code Client ----------
+Step "3/8 - Copy code Client $clientVersion vao $InstallDir"
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 # /E: copy ca thu muc con; /XD __pycache__ python: bo file bien dich tam +
 # thu muc python (da xu ly o buoc 1); /XF server-client.json: KHONG ghi de
@@ -275,7 +305,7 @@ if (-not (Test-Path "$InstallDir\mangoengine\direct_engine.py")) { Fail "Copy cl
 if (-not (Test-Path "$InstallDir\mangoengine\session.py")) { Fail "Copy client that bai: khong thay $InstallDir\mangoengine\session.py sau khi copy." }
 if (-not (Test-Path "$InstallDir\mangoengine\gui.py")) { Fail "Copy client that bai: khong thay $InstallDir\mangoengine\gui.py sau khi copy." }
 if (-not (Test-Path "$InstallDir\mangoengine\ipc.py")) { Fail "Copy client that bai: khong thay $InstallDir\mangoengine\ipc.py sau khi copy." }
-Ok "Da copy Client 2.1.1 (run_client.py + gui_agent.py + mangoclient/ + mangoengine/)."
+Ok "Da copy Client $clientVersion (run_client.py + gui_agent.py + mangoclient/ + mangoengine/)."
 
 # ---------- 3b. Copy agent-desktop.exe + MangoOverlay.exe (2.1.1) ----------
 Step "3b/8 - Copy agent-desktop.exe + MangoOverlay.exe (de tool desktop_* chay duoc)"
@@ -336,10 +366,10 @@ Step "4/8 - Kiem tra thu vien websockets (client can de noi Server)"
 $oldEAP = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 try {
-    & $pyExe -c "import websockets" 2>$null | Out-Null
+    & $pyExe -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('websockets') else 1)" 2>$null | Out-Null
     if ($LASTEXITCODE -ne 0) {
         Write-Host "Chua co websockets - dang cai websockets 17.4..."
-        & $pyExe -m pip install --no-warn-script-location "websockets==17.4"
+        & $pyExe -m pip install -q --disable-pip-version-check --no-warn-script-location "websockets==17.4"
         if ($LASTEXITCODE -ne 0) { Fail "Cai websockets that bai. Kiem tra mang tren may con roi chay lai." }
         Ok "Da cai websockets 17.4."
     } else {
@@ -360,7 +390,10 @@ $script:sslCertFile = ""
 $oldEAP = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 try {
-    & $pyExe -m pip install --no-warn-script-location "certifi" 2>$null | Out-Null
+    & $pyExe -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('certifi') else 1)" 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        & $pyExe -m pip install -q --disable-pip-version-check --no-warn-script-location "certifi" 2>$null | Out-Null
+    }
     $cacert = & $pyExe -c "import certifi; print(certifi.where())" 2>$null
     $cacert = ($cacert | Select-Object -First 1)
     if ($cacert) { $cacert = $cacert.Trim() }
@@ -390,6 +423,7 @@ if (-not $cfg) {
         $cfg = New-Object PSObject
     }
 }
+try { if ($cfg.server_host -and -not $oldServerHost) { $oldServerHost = ([string]$cfg.server_host).Trim() } } catch { }
 $cfg | Add-Member -NotePropertyName "server_host" -NotePropertyValue $serverHost -Force
 $cfg | Add-Member -NotePropertyName "server_port" -NotePropertyValue $serverPort -Force
 $cfg | Add-Member -NotePropertyName "use_tls" -NotePropertyValue $useTls -Force
@@ -398,7 +432,7 @@ $cfg | Add-Member -NotePropertyName "machine_name" -NotePropertyValue $MachineNa
 # thich lenh cai cu: nhan nhung BO QUA (khong ghi vao config, khong in
 # gia tri ra log).
 if ($EnrollToken) {
-    Warn "Tham so -EnrollToken da bi bo qua: Mango Client 2.2.2 enroll khong can ma dang ky (may tu hien pending tren dashboard cho duyet)."
+    Warn "Tham so -EnrollToken da bi bo qua: Mango Client $clientVersion enroll khong can ma dang ky (may tu hien pending tren dashboard cho duyet)."
 }
 # Cai de len config cu: co ca machine_id + machine_secret thi GIU
 # NGUYEN danh tinh (may da duyet noi tiep, khong enroll lai). Thieu 1
@@ -406,6 +440,17 @@ if ($EnrollToken) {
 # de client enroll moi (pending). enrollment_token cu con sot luon bi
 # xoa trong ca hai truong hop.
 $hasIdentity = (-not [string]::IsNullOrWhiteSpace([string]$cfg.machine_id)) -and (-not [string]::IsNullOrWhiteSpace([string]$cfg.machine_secret))
+# 2.2.3: doi Server host (vd config cu tro host vi du, gio nhap host
+# that) thi danh tinh cu khong dung duoc tren Server moi - xoa de
+# enroll moi thanh pending tren dung Server.
+$prevHost = ""
+try { if ($cfg.server_host) { $prevHost = ([string]$cfg.server_host).Trim() } } catch { }
+# server_host trong cfg da bi ghi de o tren; lay lai tu $oldServerHost
+# neu co, khong thi coi nhu khong doi host.
+if ($oldServerHost -and $oldServerHost -ine $serverHost -and $hasIdentity) {
+    Warn "Server host doi tu '$oldServerHost' sang '$serverHost' - xoa danh tinh cu de enroll moi (pending cho duyet tren Server moi)."
+    $hasIdentity = $false
+}
 if ($cfg.PSObject.Properties["enrollment_token"]) {
     $cfg.PSObject.Properties.Remove("enrollment_token")
 }
@@ -509,35 +554,44 @@ try {
 Step "7/8 - Chay client lan dau (tu enroll khong can ma neu chua co danh tinh)"
 Write-Host "Dang chay client bang Task MangoClient (ghi log vao $InstallDir\client.log)..."
 Start-ScheduledTask -TaskName "MangoClient"
-Start-Sleep -Seconds 12
 $logPath = "$InstallDir\client.log"
-if (Test-Path $logPath) {
+$logText = ""
+for ($i = 0; $i -lt 6; $i++) {
+    Start-Sleep -Seconds 5
+    try {
+        if (Test-Path $logPath) { $logText = [System.IO.File]::ReadAllText($logPath) }
+    } catch { $logText = "" }
+    if ($logText) { break }
+}
+try {
+    $taskInfo = Get-ScheduledTaskInfo -TaskName "MangoClient" -ErrorAction SilentlyContinue
+    if ($taskInfo) { Write-Host "Task MangoClient: LastRunTime=$($taskInfo.LastRunTime) LastTaskResult=$($taskInfo.LastTaskResult)" }
+} catch { }
+if ($logText) {
     Write-Host "--- 20 dong cuoi client.log ---"
-    Get-Content $logPath -Tail 20 | ForEach-Object { Write-Host "  $_" }
+    ($logText -split "`r?`n" | Select-Object -Last 20) | ForEach-Object { Write-Host "  $_" }
     Write-Host "--- het log ---"
-    $logText = (Get-Content $logPath -Raw)
     if ($logText -match "Enroll that bai") {
-        Warn "Enroll that bai - kiem tra may con co toi duoc $ServerUrl khong (mang / Cloudflare Tunnel tren Server), roi chay lai Task MangoClient. (2.2.2 khong can ma dang ky.)"
+        Warn "Enroll that bai - kiem tra may con co toi duoc $ServerUrl khong (mang / Cloudflare Tunnel tren Server), roi chay lai Task MangoClient. (Khong can ma dang ky.)"
     } else {
         Ok "Client dang chay. Vao dashboard cua Server kiem tra may '$MachineName' o trang thai cho duyet, roi nho Quan tri vien duyet."
     }
 } else {
-    Warn "Chua thay file client.log sau 12 giay - client co the khoi dong cham. Hay doi them roi xem $logPath; neu khong co log, chay Task MangoClient bang tay de xem loi."
+    Warn "Chua doc duoc client.log sau 30 giay (client khoi dong cham, hoac ACL thu muc cai dat chan doc log). Kiem tra Task MangoClient trong Task Scheduler va dashboard Server xem may '$MachineName' da hien pending chua."
 }
 
 # ---------- 8. Dang ky Uninstall (hien trong Windows Uninstall) ----------
 Step "8/8 - Dang ky Mango Client trong Windows Uninstall"
-$clientVersion = "2.2.2"
-$initPy = "$InstallDir\mangoclient\__init__.py"
-if (Test-Path $initPy) {
-    $m = Select-String -Path $initPy -Pattern 'VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
-    if ($m -and $m.Matches.Count -gt 0) { $clientVersion = $m.Matches[0].Groups[1].Value }
-}
+# $clientVersion da doc tu goi nguon o dau script (truoc khi siet ACL).
+# TUYET DOI khong doc file trong $InstallDir o day: ACL buoc 6 co the
+# chan doc va loi phai khong duoc lam hong ca lan cai (loi 2.2.2).
+if (-not $clientVersion) { $clientVersion = "2.2.3" }
 $uninstKey = "MangoClient"
 $uninstExe = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$InstallDir\uninstall_client.ps1`""
 $iconPath = "$InstallDir\mango.ico"
 if (-not (Test-Path $iconPath)) { $iconPath = "$InstallDir\run_client.py" }
-if (-not (Test-Path "$InstallDir\uninstall_client.ps1")) {
+try { $hasUninst = Test-Path "$InstallDir\uninstall_client.ps1" } catch { $hasUninst = $true }
+if (-not $hasUninst) {
     Warn "Khong thay $InstallDir\uninstall_client.ps1 - UninstallString se khong chay duoc. Hay build lai goi client co file nay."
 }
 $regOK = $false
@@ -564,7 +618,7 @@ foreach ($base in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
 if (-not $regOK) { Warn "Khong dang ky duoc Uninstall - app se khong hien trong Windows Uninstall." }
 
 Write-Host ""
-Write-Host "=== XONG! Mango Client 2.2.2 da cai tren may nay ==="
+Write-Host "=== XONG! Mango Client $clientVersion da cai tren may nay ==="
 Write-Host "Server        : $ServerUrl"
 Write-Host "Ten may       : $MachineName"
 Write-Host "Client        : $InstallDir"
