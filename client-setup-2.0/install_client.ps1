@@ -1,4 +1,4 @@
-# Cai dat Mango Client 2.3.0 len may con Windows.
+﻿# Cai dat Mango Client 2.3.3 len may con Windows.
 # 2.2.4: sua goc loi ACL - siet ACL kem /T lam file con (pythonw.exe)
 # DACL rong, SYSTEM khong chay duoc client (LastTaskResult
 # 2147942405) ma installer van bao XONG. Nay chi siet thu muc goc,
@@ -131,7 +131,7 @@ if (-not (Test-Path "$ClientSrc\gui_agent.py")) {
 # 2.2.3: doc version tu goi nguon NGAY tu dau (truoc khi siet ACL o
 # buoc 6) - buoc 8 khong duoc doc file trong InstallDir nua vi ACL
 # SYSTEM+Administrators co the chan ca tien trinh cai (loi 2.2.2).
-$clientVersion = "2.3.0"
+$clientVersion = "2.3.3"
 try {
     $srcInit = "$ClientSrc\mangoclient\__init__.py"
     if (Test-Path $srcInit) {
@@ -289,6 +289,7 @@ try {
     }
 } catch { }
 if ($killed -eq 0) { Ok "Khong thay client cu dang chay." } else { Ok "Da tat $killed process client cu." }
+try { Stop-Process -Name "MangoOverlay" -Force -ErrorAction SilentlyContinue } catch { }
 Start-Sleep -Seconds 2
 # run_client_log.bat da bo o 2.1.1 (client chay truc tiep bang pythonw.exe).
 if (Test-Path "$InstallDir\run_client_log.bat") {
@@ -649,7 +650,7 @@ Step "8/8 - Dang ky Mango Client trong Windows Uninstall"
 # $clientVersion da doc tu goi nguon o dau script (truoc khi siet ACL).
 # TUYET DOI khong doc file trong $InstallDir o day: ACL buoc 6 co the
 # chan doc va loi phai khong duoc lam hong ca lan cai (loi 2.2.2).
-if (-not $clientVersion) { $clientVersion = "2.3.0" }
+if (-not $clientVersion) { $clientVersion = "2.3.3" }
 $uninstKey = "MangoClient"
 $uninstExe = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$InstallDir\uninstall_client.ps1`""
 $iconPath = "$InstallDir\mango.ico"

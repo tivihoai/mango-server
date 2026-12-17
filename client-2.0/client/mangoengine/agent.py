@@ -87,10 +87,10 @@ class Agent:
     # ----- Khoi dong/tat -----
 
     def start_lock(self):
-        """Khoi dong overlay + LockController trong session nay (nhu
-        server.py cu lam). Loi o day khong duoc lam sap Agent."""
+        """Bind overlay (on-demand, KHONG spawn/pill khi idle) +
+        LockController trong session nay. Loi khong duoc lam sap Agent."""
         try:
-            log(f"overlay: {overlay.start(self.config)}")
+            log(f"overlay bind (on-demand): {overlay.bind(self.config)}")
         except Exception as exc:
             log(f"overlay start error: {exc}")
         try:
@@ -120,6 +120,10 @@ class Agent:
                 pass
             self.lock_controller = None
         core.LOCK_CONTROLLER = None
+        try:
+            overlay.stop()
+        except Exception:
+            pass
 
     # ----- Xu ly mot request IPC -----
 

@@ -23,6 +23,9 @@ import threading
 from . import ipc, session, users
 from .errors import MangoError
 
+# GUI agent phai cung version client: agent cu song sot qua upgrade
+# (reconnect IPC mang code cu) se bi shutdown + mo lai ban moi.
+EXPECTED_GUI_AGENT_VERSION = "2.3.3"
 DEFAULT_GUI_IPC_HOST = "127.0.0.1"
 DEFAULT_GUI_IPC_PORT = 18767
 
@@ -63,7 +66,9 @@ class GuiRouter:
         self.host = settings["ipc_host"]
         self.port = settings["ipc_port"]
         self.login_timeout = settings["login_timeout_seconds"]
-        self._router = ipc.ControlRouter(self.host, self.port)
+        self._router = ipc.ControlRouter(
+            self.host, self.port,
+            expected_version=EXPECTED_GUI_AGENT_VERSION)
         self._started = False
         self._start_lock = threading.Lock()
         self._launch_info = None
@@ -102,9 +107,18 @@ class GuiRouter:
         tai khoan luu), AGENT_LAUNCH_FAILED, hoac timeout cho agent noi.
         """
         if self.is_connected():
-            return {"connected": True, "agent": self.agent_info(),
-                    "method": (self._launch_info or {}).get("method", "console"),
-                    "launched": False}
+            info = self.agent_info() or {}
+            if str(info.get("version") or "") == EXPECTED_GUI_AGENT_VERSION:
+                return {"connected": True, "agent": info,
+                        "method": (self._launch_info or {}).get("method", "console"),
+                        "launched": False}
+            # Agent cu (truoc upgrade) con song + reconnect: dung han de
+            # mo lai gui_agent.py ban moi, tranh UNKNOWN_TOOL/code cu.
+            try:
+                self._router.shutdown_agent(timeout=10.0)
+            except Exception:
+                pass
+            self._launch_info = None
         self._start_router()
         timeout = timeout if timeout is not None else self.login_timeout
         config_path = str(self.config.path) if getattr(self.config, "path", None) else ""

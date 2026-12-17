@@ -37,7 +37,7 @@ import unicodedata
 
 from .errors import MangoError, invalid_args
 
-ASSIST_VERSION = "2.3.0"
+ASSIST_VERSION = "2.3.3"
 MODES = ("drive", "background", "guide", "dry_run")
 ACTIONS = ("click", "toggle", "type", "set_value", "scroll", "press",
            "open", "focus", "wait", "select")
@@ -567,8 +567,9 @@ def _show_marker(config, marker):
     if plat == "windows":
         try:
             from . import overlay
-            if not overlay.status().get("started"):
-                overlay.start(config)
+            if not overlay.status().get("bound"):
+                overlay.bind(config)
+            # set_marker ensure_running on-demand + hen tu thoat sau grace.
             return overlay.set_marker(marker)
         except Exception as exc:
             return {"rendered": False, "reason": str(exc)[:200]}
@@ -625,6 +626,8 @@ def _clear_marker(config):
     if _platform() == "windows":
         try:
             from . import overlay
+            if not overlay.status().get("bound"):
+                overlay.bind(config)
             return overlay.set_marker(None)
         except Exception:
             pass
@@ -890,7 +893,8 @@ def assist_status(config=None):
     caps = {
         "windows": {"background": "UIA patterns (Invoke/Toggle/Value/"
                                   "Selection/Scroll)",
-                    "overlay": "MangoOverlay.exe marker",
+                    "overlay": "MangoOverlay.exe marker (on-demand, "
+                               "khong thuong tru khi idle)",
                     "esc_stop": True, "takeover": "pointer-move"},
         "macos": {"background": "Accessibility AXPress/set-value qua "
                                 "System Events (can quyen Accessibility)",
@@ -906,7 +910,21 @@ def assist_status(config=None):
                   "esc_stop": "assist_stop tool",
                   "takeover": "pointer-move (xdotool, X11)"},
     }[plat]
+    _marker = _state.get("marker")
+    if isinstance(_marker, dict) and float(_marker.get("until") or 0) <= time.time():
+        _state["marker"] = None
+    overlay_status = None
+    if plat == "windows":
+        try:
+            from . import overlay as _ov
+            if config is not None and not _ov.status().get("bound"):
+                _ov.bind(config)
+            overlay_status = _ov.status()
+        except Exception as exc:
+            overlay_status = {"enabled": True, "bound": False,
+                              "running": False, "error": str(exc)[:200]}
     return {"ok": True, "version": ASSIST_VERSION, "platform": plat,
+            "overlay": overlay_status,
             "mode": _state["mode"], "stopped": _state["stopped"],
             "stop_reason": _state["stop_reason"],
             "marker": _state["marker"],

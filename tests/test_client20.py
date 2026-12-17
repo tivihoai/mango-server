@@ -92,7 +92,7 @@ class TestDirectEngine(unittest.TestCase):
         r = self.eng.call_tool("control_status", {})
         info = json.loads(r["content"][0]["text"])
         self.assertTrue(info.get("control_active"))
-        self.assertEqual(info.get("core_version"), "2.3.0")
+        self.assertEqual(info.get("core_version"), "2.3.3")
 
     def test_user_list_empty(self):
         """user_list tra danh sach rong khi chua co user."""

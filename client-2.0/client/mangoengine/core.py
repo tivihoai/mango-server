@@ -981,12 +981,16 @@ def set_busy_overlay(config, active: bool, message: str = ""):
     cũng tự sáng trong vài giây mỗi khi có tool thao tác chạy.
     """
     require(config, "input")
+    if not overlay.status().get("bound"):
+        overlay.bind(config)
     return overlay.set_busy(active, message)
 
 
 def notify_on_screen(config, text: str, seconds: int = 5):
     """Hiện một thông báo ngắn ở cuối màn hình máy Windows trong vài giây."""
     require(config, "input")
+    if not overlay.status().get("bound"):
+        overlay.bind(config)
     return overlay.notify(text, seconds)
 
 

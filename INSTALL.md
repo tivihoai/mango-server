@@ -73,12 +73,12 @@ a reverse proxy with TLS, not directly on a public IP.
 ## 2. Install Mango Client on each Windows machine
 
 There are two installer variants. Both install the same client
-(`2.3.0`); they differ only in how the server address is set.
+(`2.3.3`); they differ only in how the server address is set.
 
 | Variant | File | Server address |
 |---|---|---|
-| Standard | `MangoClient-Setup-2.3.0.exe` | Baked in at build time (the operator's own server). Zero input: just install. |
-| Custom Host | `MangoClient-Setup-2.3.0-CustomHost.exe` | You enter the server host and port at install time. Use this for any server other than the one the standard build was made for. |
+| Standard | `MangoClient-Setup-2.3.3.exe` | Baked in at build time (the operator's own server). Zero input: just install. |
+| Custom Host | `MangoClient-Setup-2.3.3-CustomHost.exe` | You enter the server host and port at install time. Use this for any server other than the one the standard build was made for. |
 
 1. Copy the installer to the machine and double-click it. Approve the
    administrator prompt.

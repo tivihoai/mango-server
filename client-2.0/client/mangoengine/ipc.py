@@ -95,9 +95,14 @@ class ControlRouter:
     _call_lock.
     """
 
-    def __init__(self, host=DEFAULT_IPC_HOST, port=DEFAULT_IPC_PORT):
+    def __init__(self, host=DEFAULT_IPC_HOST, port=DEFAULT_IPC_PORT,
+                 expected_version=None):
         self.host = host
         self.port = port
+        # GUI agent lech version (cu song sot qua upgrade, reconnect sau
+        # khi agent moi da mo) bi gui __shutdown ngay luc hello, khong
+        # duoc thay ket noi hien tai -> tranh 2 agent tranh IPC.
+        self.expected_version = expected_version
         self._listener = None
         self._accept_thread = None
         self._stop = threading.Event()
@@ -181,6 +186,22 @@ class ControlRouter:
                 conn.close()
             except Exception:
                 pass
+            return
+        if (self.expected_version
+                and str(info.get("version") or "") != self.expected_version):
+            try:
+                conn.settimeout(5.0)
+                _send_line(conn, {"id": 0, "tool": "__shutdown",
+                                  "args": {}})
+                _read_line(f)
+            except Exception:
+                pass
+            finally:
+                for obj in (f, conn):
+                    try:
+                        obj.close()
+                    except Exception:
+                        pass
             return
         with self._state_lock:
             old_conn, old_file = self._conn, self._conn_file
