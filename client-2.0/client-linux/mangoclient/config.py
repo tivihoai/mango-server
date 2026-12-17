@@ -22,7 +22,7 @@ Bảo mật 2.2.1:
   D-Bus, không có `secret-tool`), client tự rơi về lưu plaintext
   trong server-client.json — file này được chmod 600 (chỉ user đọc
   được) — kèm cảnh báo rõ ràng; vẫn chạy được, chỉ kém an toàn hơn.
-- Scope mặc định FULL Linux (59 tool, Server 1.3.3): toàn bộ tool
+- Scope mặc định FULL Linux (72 tool, Server 1.4.0: 59 cũ + 13 Assist): toàn bộ tool
   Linux thật sự chạy được, gồm run_command và ghi/xóa file (xem
   DEFAULT_ALLOWED_TOOLS). Máy pending không gọi được tool nào cho
   tới khi admin duyệt trên dashboard; lúc duyệt Server gán
@@ -53,7 +53,7 @@ except Exception:  # mangoengine chua co secretstore — chay kieu cu
         return value, False
 
 
-# Scope mặc định FULL Linux (Server 1.3.3): 59 tool — toàn bộ tool
+# Scope mặc định FULL Linux (Server 1.4.0): 72 tool — toàn bộ tool
 # Linux thật sự chạy được trong 100 tool Server biết. Loại 41 tool:
 # - 21 tool desktop_* (cần agent-desktop.exe, chỉ có trên Windows).
 # - Stub PLATFORM_UNSUPPORTED trên Linux: powershell (dùng
@@ -93,6 +93,8 @@ DEFAULT_ALLOWED_TOOLS = [
     "send_keys", "set_display_resolution", "set_window_state", "snapshot",
     "stat_file", "system_info", "terminate_process", "ui_find", "ui_tree",
     "user_list", "wait_for_pixel", "wait_for_window", "write_text_file",
+    # Assist 2.3.0
+    "assist_status", "assist_mode_set", "assist_stop", "assist_confirm", "background_action", "guide_marker", "dry_run_action", "instant_command", "command_batch", "screen_stream_start", "screen_stream_poll", "screen_stream_stop", "latency_metrics",
 ]
 # Secret máy xoay định kỳ (2.2.1): client tự xin secret mới khi secret
 # hiện tại quá 90 ngày, hoặc khi Server báo rotation_required.

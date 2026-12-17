@@ -51,18 +51,18 @@ class TestDirectEngine(unittest.TestCase):
         all_tools = []
         for tools in TOOL_GROUPS.values():
             all_tools.extend(tools)
-        self.assertEqual(len(all_tools), 100)
+        self.assertEqual(len(all_tools), 113)
         self.assertIn("tunnel_info", all_tools)
         missing = [t for t in all_tools if t not in table]
         self.assertEqual(missing, [], f"Thieu tool: {missing}")
 
     def test_control_tools_all_have_impl(self):
-        """67 CONTROL_TOOLS phai co ham thuc thi (fail-fast nhu agent)."""
+        """80 CONTROL_TOOLS phai co ham thuc thi (fail-fast nhu agent)."""
         from mangoengine import core
         table = build_dispatch_table()
         for name in sorted(core.CONTROL_TOOLS):
             self.assertIn(name, table, f"Thieu CONTROL_TOOL: {name}")
-        self.assertEqual(len(core.CONTROL_TOOLS), 67)
+        self.assertEqual(len(core.CONTROL_TOOLS), 80)
 
     def test_call_tool_returns_mcp_envelope(self):
         """call_tool tra dung dinh dang MCP envelope de ServerLink dung."""
@@ -92,7 +92,7 @@ class TestDirectEngine(unittest.TestCase):
         r = self.eng.call_tool("control_status", {})
         info = json.loads(r["content"][0]["text"])
         self.assertTrue(info.get("control_active"))
-        self.assertEqual(info.get("core_version"), "2.2.1")
+        self.assertEqual(info.get("core_version"), "2.3.0")
 
     def test_user_list_empty(self):
         """user_list tra danh sach rong khi chua co user."""

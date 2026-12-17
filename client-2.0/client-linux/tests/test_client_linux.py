@@ -59,21 +59,21 @@ class TestVersionConsistency(unittest.TestCase):
     def test_all_versions_are_2_2_3(self):
         from mangoclient import VERSION as client_version
         from mangoengine import core, server_tools
-        self.assertEqual(client_version, "2.2.3")
-        self.assertEqual(core.VERSION, "2.2.3")
-        self.assertEqual(server_tools.VERSION, "2.2.3")
+        self.assertEqual(client_version, "2.3.0")
+        self.assertEqual(core.VERSION, "2.3.0")
+        self.assertEqual(server_tools.VERSION, "2.3.0")
 
     def test_config_reports_running_version(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = _make_config(d)
-            self.assertEqual(cfg.client_version, "2.2.3")
+            self.assertEqual(cfg.client_version, "2.3.0")
 
 
 class TestLinuxConfig(unittest.TestCase):
     def test_defaults(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = _make_config(d)
-            self.assertEqual(len(cfg.data["server_allowed_tools"]), 59)
+            self.assertEqual(len(cfg.data["server_allowed_tools"]), 72)
             self.assertEqual(cfg.data["heartbeat_seconds"], 30)
             self.assertEqual(cfg.data["call_timeout_seconds"], 60)
             self.assertEqual(cfg.data.get("selfheal"), {})
@@ -269,7 +269,7 @@ class TestDirectEngine(unittest.TestCase):
             self.assertTrue(local.initialize())
             result = local.call_tool("mango_status", {})
             text = result["content"][0]["text"]
-            self.assertEqual(json.loads(text)["version"], "2.2.3")
+            self.assertEqual(json.loads(text)["version"], "2.3.0")
 
     def test_windows_only_tools_return_platform_unsupported(self):
         with tempfile.TemporaryDirectory() as d:
@@ -346,7 +346,7 @@ class TestShellScripts(unittest.TestCase):
 
     def test_install_mentions_new_version(self):
         text = (CLIENT_LINUX_DIR / "install.sh").read_text(encoding="utf-8")
-        self.assertIn("2.2.3", text)
+        self.assertIn("2.3.0", text)
         self.assertIn("mango-client.service", text)
 
     def test_service_file_valid_sections(self):
@@ -418,7 +418,7 @@ class TestRunClientHelp(unittest.TestCase):
             capture_output=True, text=True, timeout=30,
             cwd=str(CLIENT_LINUX_DIR))
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("2.2.3", proc.stdout)
+        self.assertIn("2.3.0", proc.stdout)
 
 
 

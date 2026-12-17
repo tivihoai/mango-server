@@ -1,7 +1,7 @@
 """Test Server 1.3.3 — duyệt máy gán scope profile (Full mặc định).
 
 - toolgroups: FULL_SCOPE = toàn bộ ALL_TOOLS (100, có powershell),
-  RESTRICTED_SCOPE = 62 tool thu hẹp cũ (không powershell).
+  RESTRICTED_SCOPE = 70 tool thu hẹp cũ (không powershell).
 - Registry.set_status(approved): mặc định full, chọn restricted,
   profile lạ -> ValueError và máy giữ nguyên pending; public() có
   scope_profile; đặt scope tay -> profile "custom".
@@ -45,13 +45,13 @@ class TestScopeProfiles(unittest.TestCase):
     def test_full_scope_is_all_tools(self):
         self.assertEqual(toolgroups.FULL_SCOPE,
                          sorted(toolgroups.ALL_TOOLS))
-        self.assertEqual(len(toolgroups.FULL_SCOPE), 100)
+        self.assertEqual(len(toolgroups.FULL_SCOPE), 113)
         self.assertIn("powershell", toolgroups.FULL_SCOPE)
         self.assertIn("run_command", toolgroups.FULL_SCOPE)
 
-    def test_restricted_scope_is_old_62(self):
-        self.assertEqual(len(toolgroups.RESTRICTED_SCOPE), 62)
-        self.assertEqual(len(set(toolgroups.RESTRICTED_SCOPE)), 62)
+    def test_restricted_scope_is_70(self):
+        self.assertEqual(len(toolgroups.RESTRICTED_SCOPE), 70)
+        self.assertEqual(len(set(toolgroups.RESTRICTED_SCOPE)), 70)
         self.assertTrue(set(toolgroups.RESTRICTED_SCOPE)
                         <= set(toolgroups.ALL_TOOLS))
         for dangerous in ("powershell", "run_command", "registry_set",
@@ -87,7 +87,7 @@ class TestRegistryApproveProfile(unittest.TestCase):
         self.assertIn("powershell", rec["desired_scope"])
         pub = reg.public(rec)
         self.assertEqual(pub["scope_profile"], "full")
-        self.assertEqual(len(pub["desired_scope"]), 100)
+        self.assertEqual(len(pub["desired_scope"]), 113)
 
     def test_approve_restricted(self):
         reg = _registry()
@@ -99,7 +99,7 @@ class TestRegistryApproveProfile(unittest.TestCase):
         self.assertEqual(rec["scope_profile"], "restricted")
         self.assertEqual(rec["desired_scope"],
                          toolgroups.RESTRICTED_SCOPE)
-        self.assertEqual(len(rec["desired_scope"]), 62)
+        self.assertEqual(len(rec["desired_scope"]), 70)
         self.assertNotIn("powershell", rec["desired_scope"])
 
     def test_approve_invalid_profile_rejected(self):
@@ -137,7 +137,7 @@ class TestDashboardApproveProfile(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         body = r.json()
         self.assertEqual(body["scope_profile"], "full")
-        self.assertEqual(body["scope_count"], 100)
+        self.assertEqual(body["scope_count"], 113)
         self.assertFalse(body["sent_to_machine"])  # máy offline
         machine = body["machine"]
         self.assertEqual(machine["status"], "approved")
@@ -148,7 +148,7 @@ class TestDashboardApproveProfile(unittest.TestCase):
                    if e.get("event") == "dashboard.machine_approve"]
         self.assertTrue(entries)
         self.assertEqual(entries[0]["scope_profile"], "full")
-        self.assertEqual(entries[0]["scope_count"], 100)
+        self.assertEqual(entries[0]["scope_count"], 113)
 
     def test_approve_restricted_choice(self):
         client, app = _client()
@@ -158,7 +158,7 @@ class TestDashboardApproveProfile(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         body = r.json()
         self.assertEqual(body["scope_profile"], "restricted")
-        self.assertEqual(body["scope_count"], 62)
+        self.assertEqual(body["scope_count"], 70)
         self.assertNotIn("powershell",
                          body["machine"]["desired_scope"])
 

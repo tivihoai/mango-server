@@ -1,7 +1,7 @@
 #!/bin/sh
-# Cai dat Mango Client macOS 2.2.4.
+# Cai dat Mango Client macOS 2.3.0.
 #
-# Cach dung (trong thu muc vua giai nen MangoClient-2.2.4-macOS.zip):
+# Cach dung (trong thu muc vua giai nen MangoClient-2.3.0-macOS.zip):
 #   sh install.sh --server-url https://your-server.example.com:8443
 #   # KHONG can ma dang ky: client tu enroll, may moi cho duyet tren dashboard.
 #   # Chi khi noi Server cu con bat ma moi them: --enroll-token <ma-dang-ky>
@@ -162,7 +162,7 @@ else
 fi
 
 echo ""
-echo "XONG. Mango Client macOS 2.2.4 da cai:"
+echo "XONG. Mango Client macOS 2.3.0 da cai:"
 echo "  Code:   $INSTALL_DIR"
 echo "  Config: $CONFIG_FILE"
 echo "  Log:    $HOME/Library/Logs/MangoClient/client.log"

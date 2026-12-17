@@ -42,21 +42,21 @@ class TestVersionConsistency(unittest.TestCase):
     def test_all_versions_are_2_2_4(self):
         from mangoclient import VERSION as client_version
         from mangoengine import core, server_tools
-        self.assertEqual(client_version, "2.2.4")
-        self.assertEqual(core.VERSION, "2.2.4")
-        self.assertEqual(server_tools.VERSION, "2.2.4")
+        self.assertEqual(client_version, "2.3.0")
+        self.assertEqual(core.VERSION, "2.3.0")
+        self.assertEqual(server_tools.VERSION, "2.3.0")
 
     def test_config_reports_running_version(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = _make_config(d)
-            self.assertEqual(cfg.client_version, "2.2.4")
+            self.assertEqual(cfg.client_version, "2.3.0")
 
 
 class TestMacConfig(unittest.TestCase):
     def test_defaults(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = _make_config(d)
-            self.assertEqual(len(cfg.data["server_allowed_tools"]), 86)
+            self.assertEqual(len(cfg.data["server_allowed_tools"]), 99)
             self.assertEqual(cfg.data["heartbeat_seconds"], 30)
             self.assertEqual(cfg.data["call_timeout_seconds"], 60)
             self.assertEqual(cfg.data.get("selfheal"), {})
@@ -233,7 +233,7 @@ class TestDirectEngine(unittest.TestCase):
             self.assertTrue(local.initialize())
             result = local.call_tool("mango_status", {})
             text = result["content"][0]["text"]
-            self.assertEqual(_json.loads(text)["version"], "2.2.4")
+            self.assertEqual(_json.loads(text)["version"], "2.3.0")
 
 
 class TestShellScripts(unittest.TestCase):
@@ -246,7 +246,7 @@ class TestShellScripts(unittest.TestCase):
 
     def test_install_mentions_new_version(self):
         text = (CLIENT_MAC_DIR / "install.sh").read_text(encoding="utf-8")
-        self.assertIn("2.2.4", text)
+        self.assertIn("2.3.0", text)
 
 
 class TestRunClientHelp(unittest.TestCase):
@@ -256,7 +256,7 @@ class TestRunClientHelp(unittest.TestCase):
             capture_output=True, text=True, timeout=30,
             cwd=str(CLIENT_MAC_DIR))
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("2.2.4", proc.stdout)
+        self.assertIn("2.3.0", proc.stdout)
 
 
 
@@ -294,10 +294,10 @@ class TestScope223(unittest.TestCase):
         "config_set_user_password", "tunnel_info",
     ]
 
-    def test_scope_has_86_tools(self):
+    def test_scope_has_99_tools(self):
         from mangoclient.config import DEFAULT_ALLOWED_TOOLS
-        self.assertEqual(len(DEFAULT_ALLOWED_TOOLS), 86)
-        self.assertEqual(len(set(DEFAULT_ALLOWED_TOOLS)), 86)
+        self.assertEqual(len(DEFAULT_ALLOWED_TOOLS), 99)
+        self.assertEqual(len(set(DEFAULT_ALLOWED_TOOLS)), 99)
 
     def test_new_tools_in_scope(self):
         from mangoclient.config import DEFAULT_ALLOWED_TOOLS
@@ -323,9 +323,9 @@ class TestScope223(unittest.TestCase):
             cfg = ClientConfig(str(p))
             self.assertEqual(sorted(cfg.data["server_allowed_tools"]),
                              sorted(DEFAULT_ALLOWED_TOOLS))
-            self.assertEqual(cfg.data["client_version"], "2.2.4")
+            self.assertEqual(cfg.data["client_version"], "2.3.0")
             saved = json.loads(p.read_text(encoding="utf-8"))
-            self.assertEqual(saved["client_version"], "2.2.4")
+            self.assertEqual(saved["client_version"], "2.3.0")
             self.assertEqual(sorted(saved["server_allowed_tools"]),
                              sorted(DEFAULT_ALLOWED_TOOLS))
 
@@ -342,7 +342,7 @@ class TestScope223(unittest.TestCase):
             }), encoding="utf-8")
             cfg = ClientConfig(str(p))
             self.assertEqual(cfg.data["server_allowed_tools"], ["system_info"])
-            self.assertEqual(cfg.data["client_version"], "2.2.4")
+            self.assertEqual(cfg.data["client_version"], "2.3.0")
 
     def test_scope_not_changed_when_current(self):
         from mangoclient.config import ClientConfig
@@ -351,11 +351,11 @@ class TestScope223(unittest.TestCase):
             p.write_text(json.dumps({
                 "server_host": "127.0.0.1",
                 "server_allowed_tools": ["system_info"],
-                "client_version": "2.2.4",
+                "client_version": "2.3.0",
             }), encoding="utf-8")
             cfg = ClientConfig(str(p))
             self.assertEqual(cfg.data["server_allowed_tools"], ["system_info"])
-            self.assertEqual(cfg.data["client_version"], "2.2.4")
+            self.assertEqual(cfg.data["client_version"], "2.3.0")
 
 
 class TestAppleScriptBuilders(unittest.TestCase):

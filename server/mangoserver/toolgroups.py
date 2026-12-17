@@ -27,6 +27,8 @@ TOOL_GROUPS = {
         "desktop_list_windows", "desktop_clipboard_get", "find_text_on_screen",
         "read_window_text", "find_color_on_screen", "count_color_on_screen",
         "list_workflows",
+        # Assist 1.4.0/2.3.0 (read)
+        "assist_status", "latency_metrics", "screen_stream_poll",
         # 1.2.2: tunnel_info da go cung Shell Tunnel (Client 2.2.1).
     },
     "control": {
@@ -45,6 +47,11 @@ TOOL_GROUPS = {
         "wait_for_pixel", "send_keys", "scroll_at", "close_window",
         "set_window_state", "open_path", "launch_application",
         "run_command", "powershell", "kill_process", "terminate_process",
+        # Assist 1.4.0/2.3.0 (control)
+        "assist_mode_set", "assist_stop", "assist_confirm",
+        "background_action", "guide_marker", "dry_run_action",
+        "instant_command", "command_batch",
+        "screen_stream_start", "screen_stream_stop",
     },
     "files": {
         "write_text_file", "copy_file", "move_file", "delete_file",
@@ -68,8 +75,8 @@ ALL_TOOLS = frozenset(_TOOL_TO_GROUP)
 
 # ----- Scope profile khi duyệt máy (1.3.3) -----
 # Duyệt máy trên dashboard: Server gán desired_scope theo profile,
-# mặc định "full" (toàn bộ tool Server biết — 100 tool, khớp số tool
-# máy Windows báo cáo; engine Windows có hàm cho cả 100, kể cả
+# mặc định "full" (toàn bộ tool Server biết — 113 tool: 100 cũ +
+# 13 Assist, khớp số tool máy Windows báo cáo; engine Windows có hàm cho cả 100, kể cả
 # tunnel_info chỉ còn trả thông báo "đã gỡ"). Máy macOS/Linux nhận
 # full vẫn an toàn: tool không có trên nền tảng đó trả
 # PLATFORM_UNSUPPORTED rõ ràng thay vì chạy. Admin muốn thu hẹp thì
@@ -77,7 +84,9 @@ ALL_TOOLS = frozenset(_TOOL_TO_GROUP)
 # Máy pending vẫn không gọi được tool nào — profile chỉ áp khi duyệt.
 FULL_SCOPE = sorted(ALL_TOOLS)
 
-# Profile "restricted": đúng scope mặc định thu hẹp 62 tool của client
+# Profile "restricted": scope mặc định thu hẹp 62 tool cũ của client
+# + 8 tool Assist an toàn (chỉ trạng thái/guide/dry-run/stream/stop/
+# latency — không background/instant/batch/mode/confirm) = 70 tool.
 # Windows 2.2.1-2.2.3 (34 read + 28 control cơ bản; KHÔNG có
 # powershell/run_command/ghi-xóa file/quản trị). Giữ nguyên danh sách
 # này để máy duyệt restricted hành xử như mặc định cũ.
@@ -102,6 +111,10 @@ RESTRICTED_SCOPE = sorted([
     "launch_application", "mouse_click", "mouse_move", "mouse_scroll",
     "notify_on_screen", "open_path", "scroll_at", "send_keys",
     "set_busy_overlay", "set_window_state", "snapshot", "wait_for_window",
+    # Assist an toàn (8)
+    "assist_status", "assist_stop", "dry_run_action", "guide_marker",
+    "latency_metrics", "screen_stream_poll", "screen_stream_start",
+    "screen_stream_stop",
 ])
 
 SCOPE_PROFILES = {

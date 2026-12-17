@@ -18,7 +18,7 @@ Bảo mật 2.2.1:
   chạy lần đầu (xem mangoclient.agent). Nếu Keychain không dùng được
   (chạy qua SSH / Keychain khóa / không có GUI), client tự rơi về lưu
   plaintext kèm cảnh báo rõ ràng — vẫn chạy được, chỉ kém an toàn hơn.
-- Scope mặc định FULL macOS (86 tool từ 2.2.3): toàn bộ tool macOS
+- Scope mặc định FULL macOS (99 tool từ 2.3.0: 86 cũ + 13 Assist): toàn bộ tool macOS
   thật sự chạy được, gồm run_command và ghi/xóa file (xem
   DEFAULT_ALLOWED_TOOLS). Máy pending không gọi được tool nào cho
   tới khi admin duyệt trên dashboard; từ Server 1.3.3 lúc duyệt
@@ -75,7 +75,7 @@ except Exception:  # mangoengine chua co keychain — chay kieu cu
 #     Mango - dung run_command voi sudo khi that su can).
 #   - tunnel_info (Shell Tunnel da go tu 2.2.1).
 #
-# Scope mac dinh macOS 2.2.3+ (ban hien tai 2.2.4): 86 tool.
+# Scope mac dinh macOS 2.3.0: 99 tool (86 cu + 13 Assist).
 # Bao mat: run_command = RCE va ghi/xoa file nay mo theo lenh truc
 # tiep cua sep Jun ("lam het", 2026-12-05); chi mo khi that su can,
 # va dashboard co the thu hep lai bang desired_scope.
@@ -110,6 +110,8 @@ DEFAULT_ALLOWED_TOOLS = [
     "ui_click", "ui_set_text", "ui_get_text", "find_controls",
     # registry qua defaults + do phan giai
     "registry_get", "registry_set", "set_display_resolution",
+    # Assist 2.3.0
+    "assist_status", "assist_mode_set", "assist_stop", "assist_confirm", "background_action", "guide_marker", "dry_run_action", "instant_command", "command_batch", "screen_stream_start", "screen_stream_poll", "screen_stream_stop", "latency_metrics",
 ]
 # Secret máy xoay định kỳ (2.2.1): client tự xin secret mới khi secret
 # hiện tại quá 90 ngày, hoặc khi Server báo rotation_required.

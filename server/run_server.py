@@ -109,6 +109,48 @@ def cmd_start(args) -> int:
     return 0
 
 
+def _snapshot_manager(args):
+    from mangoserver.snapshots import SnapshotManager
+    return SnapshotManager(args.data_dir, code_dir=args.code_dir,
+                           root_dir=args.root_dir, port=args.port)
+
+
+def cmd_snapshot_create(args) -> int:
+    import json
+    from mangoserver.snapshots import SnapshotError
+    try:
+        created = _snapshot_manager(args).create(
+            name=args.name or "", snapshot_id=args.id or None,
+            actor="cli")
+    except SnapshotError as exc:
+        print("LOI: %s" % exc)
+        return 1
+    print(json.dumps(created, ensure_ascii=False, indent=1))
+    return 0
+
+
+def cmd_snapshot_list(args) -> int:
+    import json
+    print(json.dumps(_snapshot_manager(args).list(),
+                     ensure_ascii=False, indent=1))
+    return 0
+
+
+def cmd_snapshot_validate(args) -> int:
+    import json
+    from mangoserver.snapshots import SnapshotError
+    try:
+        manifest = _snapshot_manager(args).validate(args.id)
+    except SnapshotError as exc:
+        print("KHONG HOP LE: %s" % exc)
+        return 1
+    print(json.dumps({k: manifest.get(k) for k in
+                      ("id", "name", "created_at", "server_version",
+                       "file_count", "total_bytes", "counts")},
+                     ensure_ascii=False, indent=1))
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Mango Server 1.2")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -124,6 +166,22 @@ def main() -> int:
     p_run.add_argument("--host", default="127.0.0.1")
     p_run.add_argument("--port", type=int, default=8443)
     p_run.set_defaults(func=cmd_start)
+    # Phase 1 (ship 1.4.0): snapshot + rollback. Restore chi qua
+    # dashboard (can xac nhan go id); CLI chi tao/liet ke/kiem tra.
+    for cmd_name, func in (("snapshot-create", cmd_snapshot_create),
+                           ("snapshot-list", cmd_snapshot_list),
+                           ("snapshot-validate", cmd_snapshot_validate)):
+        p_snap = sub.add_parser(cmd_name)
+        p_snap.add_argument("--data-dir", default="./data")
+        p_snap.add_argument("--code-dir", default=None)
+        p_snap.add_argument("--root-dir", default=None)
+        p_snap.add_argument("--port", type=int, default=8443)
+        if cmd_name == "snapshot-create":
+            p_snap.add_argument("--name", default="")
+            p_snap.add_argument("--id", default="")
+        if cmd_name == "snapshot-validate":
+            p_snap.add_argument("--id", required=True)
+        p_snap.set_defaults(func=func)
     args = parser.parse_args()
     # 1.3.0 (P0): resolve --data-dir về tuyệt đối ngay lúc khởi động —
     # đường dẫn tương đối phụ thuộc thư mục làm việc lúc chạy, từng là

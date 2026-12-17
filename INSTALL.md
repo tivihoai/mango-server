@@ -15,7 +15,7 @@ installers yourself, see [`BUILD.md`](BUILD.md).
 
 ## 1. Install Mango Server
 
-1. Copy `MangoServer-Setup-1.3.3.exe` to the server machine and
+1. Copy `MangoServer-Setup-1.4.0.exe` to the server machine and
    double-click it. Approve the administrator prompt.
 2. Enter:
    - **Port** — default `8443`.
@@ -37,12 +37,12 @@ installers yourself, see [`BUILD.md`](BUILD.md).
    replaces the password while keeping enrolled machines and tokens.
 5. Open `http://127.0.0.1:8443/dashboard` on the server machine and log
    in with the admin password. `http://127.0.0.1:8443/health` should
-   return `{"status":"ok","version":"1.3.3"}`.
+   return `{"status":"ok","version":"1.4.0"}`.
 
 ### Silent install
 
 ```bat
-MangoServer-Setup-1.3.3.exe /SILENT /PORT:8443 /DATADIR:C:\MangoMCPServer\data /ADMINPASSWORD:<your-admin-password>
+MangoServer-Setup-1.4.0.exe /SILENT /PORT:8443 /DATADIR:C:\MangoMCPServer\data /ADMINPASSWORD:<your-admin-password>
 ```
 
 Omit `/ADMINPASSWORD:` to get a random generated password (shown in the
@@ -66,7 +66,7 @@ a reverse proxy with TLS, not directly on a public IP.
 
 - Dashboard: `http://127.0.0.1:8443/dashboard` (or your public URL).
 - Health: `http://127.0.0.1:8443/health` →
-  `{"status":"ok","version":"1.3.3"}`.
+  `{"status":"ok","version":"1.4.0"}`.
 - After a reboot the server must come back by itself (Scheduled Task
   `MangoServer`, SYSTEM, "At startup"). No login is needed.
 
@@ -104,7 +104,7 @@ There are two installer variants. Both install the same client
 ### Verify a client
 
 - On the dashboard the machine shows **online** with client version
-  100 tools enabled by default (full scope; 101 tools in the engine).
+  113 tools enabled by default (full scope; 101 tools in the engine).
 - The client log is at `C:\MangoClient\client.log`; the install log is
   at `%TEMP%\MangoClient-install.log` (`C:\Windows\Temp\` for SYSTEM
   installs).

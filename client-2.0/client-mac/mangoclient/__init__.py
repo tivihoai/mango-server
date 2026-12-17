@@ -10,4 +10,4 @@ CoreGraphics qua ctypes), cai dat bang launchd (thay vi Scheduled Task).
 
 Chua duoc test tren may Mac that — xem README-macOS.md.
 """
-VERSION = "2.2.4"
+VERSION = "2.3.0"

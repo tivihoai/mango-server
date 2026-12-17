@@ -1,4 +1,4 @@
-﻿# Cai dat Mango Client 2.2.4 len may con Windows.
+# Cai dat Mango Client 2.3.0 len may con Windows.
 # 2.2.4: sua goc loi ACL - siet ACL kem /T lam file con (pythonw.exe)
 # DACL rong, SYSTEM khong chay duoc client (LastTaskResult
 # 2147942405) ma installer van bao XONG. Nay chi siet thu muc goc,
@@ -131,7 +131,7 @@ if (-not (Test-Path "$ClientSrc\gui_agent.py")) {
 # 2.2.3: doc version tu goi nguon NGAY tu dau (truoc khi siet ACL o
 # buoc 6) - buoc 8 khong duoc doc file trong InstallDir nua vi ACL
 # SYSTEM+Administrators co the chan ca tien trinh cai (loi 2.2.2).
-$clientVersion = "2.2.4"
+$clientVersion = "2.3.0"
 try {
     $srcInit = "$ClientSrc\mangoclient\__init__.py"
     if (Test-Path $srcInit) {
@@ -345,7 +345,7 @@ if ($deskSrc) {
     Fail "Khong tim thay agent-desktop.exe (goi Full / C:\MangoMCP / goi client). Tool desktop_* se khong chay duoc. Hay copy C:\MangoMCP\bin\agent-desktop.exe vao $binDir roi chay lai installer."
 }
 $ovSrc = $null
-foreach ($cand in @("$MangoMCPDir\app\MangoOverlay.exe", "$MangoMCPDir\MangoMCP\app\MangoOverlay.exe", "C:\MangoMCP\app\MangoOverlay.exe", "$ClientSrc\bin\MangoOverlay.exe", "$ClientSrc\MangoOverlay.exe")) {
+foreach ($cand in @("$ClientSrc\bin\MangoOverlay.exe", "$ClientSrc\MangoOverlay.exe", "$MangoMCPDir\app\MangoOverlay.exe", "$MangoMCPDir\MangoMCP\app\MangoOverlay.exe", "C:\MangoMCP\app\MangoOverlay.exe")) {
     if ($cand -and (Test-Path $cand)) { $ovSrc = $cand; break }
 }
 if ($ovSrc) {
@@ -649,7 +649,7 @@ Step "8/8 - Dang ky Mango Client trong Windows Uninstall"
 # $clientVersion da doc tu goi nguon o dau script (truoc khi siet ACL).
 # TUYET DOI khong doc file trong $InstallDir o day: ACL buoc 6 co the
 # chan doc va loi phai khong duoc lam hong ca lan cai (loi 2.2.2).
-if (-not $clientVersion) { $clientVersion = "2.2.4" }
+if (-not $clientVersion) { $clientVersion = "2.3.0" }
 $uninstKey = "MangoClient"
 $uninstExe = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$InstallDir\uninstall_client.ps1`""
 $iconPath = "$InstallDir\mango.ico"

@@ -1,5 +1,5 @@
-// MangoClient-Setup.exe — File cai dat duy nhat cua Mango Client 2.2.4.
-// Cach dung tren may con: chi can copy 1 file MangoClient-Setup-2.2.4.exe
+// MangoClient-Setup.exe — File cai dat duy nhat cua Mango Client 2.3.0.
+// Cach dung tren may con: chi can copy 1 file MangoClient-Setup-2.3.0.exe
 // sang may do, nhap tai khoan + mat khau (dung de dieu khien giao dien
 // khi can), bam "Cai dat". Ten may tu lay tu ten may Windows, dia chi
 // Server co san trong file cai, client tu enroll len Server KHONG can
@@ -16,7 +16,7 @@
 // duoc truoc khi cai.
 //
 // Co che: 1 goi zip duoc nhung san trong file exe duoi dang resource:
-//   - MangoClient.zip : goi client 2.2.4 (run_client.py + gui_agent.py +
+//   - MangoClient.zip : goi client 2.3.0 (run_client.py + gui_agent.py +
 //     mangoclient/ + mangoengine/ + install_client.ps1 +
 //     uninstall_client.ps1 + server-client.example.json) + goi MangoMCP
 //     Full (chi lay thu muc python lam runtime, KHONG cai MangoMCP).
@@ -74,7 +74,7 @@ namespace MangoClientSetup
 
         public SetupForm()
         {
-            Text = "Mango Client 2.2.4 — Nối máy vào Mango Server";
+            Text = "Mango Client 2.3.0 — Nối máy vào Mango Server";
             Width = 560; Height = 530;
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -86,7 +86,7 @@ namespace MangoClientSetup
             logo.Image = MangoLogo(56);
             logo.SizeMode = PictureBoxSizeMode.StretchImage;
             logo.Left = 24; logo.Top = 20; logo.Width = 56; logo.Height = 56;
-            var title = new Label { Text = "Mango Client 2.2.4", Font = new Font("Segoe UI", 18, FontStyle.Bold), Left = 92, Top = 22, AutoSize = true };
+            var title = new Label { Text = "Mango Client 2.3.0", Font = new Font("Segoe UI", 18, FontStyle.Bold), Left = 92, Top = 22, AutoSize = true };
             var sub = new Label { Text = "Nối máy này vào Mango Server — chạy ngay cả khi chưa đăng nhập", Font = new Font("Segoe UI", 10), ForeColor = Color.FromArgb(107, 114, 128), Left = 92, Top = 56, Width = 440, Height = 20 };
             var desc = new Label
             {
@@ -427,7 +427,7 @@ namespace MangoClientSetup
                     // OK moi dong, Quan tri vien khong bam thi cua so van mo va an phim
                     // go vao o nhap tai khoan/mat khau. Hien trang thai "xong"
                     // 2.5 giay roi dong bang timer.
-                    _status.Text = "Cài đặt Mango Client 2.2.4 xong! Tài khoản '" + guiUser + "' đã lưu; máy đang tự enroll lên Server — vào dashboard duyệt là nối được. Cửa sổ sẽ tự đóng...";
+                    _status.Text = "Cài đặt Mango Client 2.3.0 xong! Tài khoản '" + guiUser + "' đã lưu; máy đang tự enroll lên Server — vào dashboard duyệt là nối được. Cửa sổ sẽ tự đóng...";
                     _installBtn.Enabled = false; _cancelBtn.Enabled = false;
                     Application.DoEvents();
                     if (_closeTimer != null) { _closeTimer.Stop(); _closeTimer.Dispose(); }

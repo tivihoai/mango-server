@@ -24,12 +24,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mangoengine import core, desktop
+from mangoengine import assist, core, desktop
 from mangoengine.config import CURRENT_AUTH, Config as EngineConfig
 from mangoengine.errors import MangoError
 from mangoengine.ipc import AgentConnection
 
-VERSION = "2.1.7"
+VERSION = "2.3.0"
 
 
 def _log_path(config):
@@ -61,7 +61,8 @@ def build_control_dispatch():
     table = {}
     missing = []
     for name in sorted(core.CONTROL_TOOLS):
-        fn = getattr(core, name, None) or getattr(desktop, name, None)
+        fn = (getattr(core, name, None) or getattr(desktop, name, None)
+              or assist.ASSIST_TOOLS.get(name))
         if fn is None:
             missing.append(name)
         else:
@@ -129,6 +130,7 @@ def main() -> int:
             return {"id": req_id, "ok": False, "error": err.to_dict()}, False
         token = CURRENT_AUTH.set(None)
         try:
+            assist.enforce_legacy(tool)
             with control_lock:
                 result = fn(config, **(req.get("args") or {}))
             return {"id": req_id, "ok": True, "result": result}, False

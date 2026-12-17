@@ -26,7 +26,8 @@ lưu riêng.
 import time
 
 from .security import hash_matches, sha256
-from .toolgroups import DEFAULT_SCOPE_PROFILE, scope_for_profile
+from .toolgroups import (ALL_TOOLS, DEFAULT_SCOPE_PROFILE,
+                         RESTRICTED_SCOPE, scope_for_profile)
 
 HEARTBEAT_TIMEOUT_SECONDS = 90  # quá 90s không heartbeat => offline
 # Secret cũ vẫn dùng được trong 24h sau khi xoay, để máy đang chạy
@@ -232,6 +233,36 @@ class Registry:
         rec["scope_profile"] = "custom"
         self.store.save()
         return True
+
+    def refresh_profile_scopes(self) -> int:
+        """1.4.0: máy đã duyệt theo profile full/restricted nhận scope
+        profile hiện tại (thêm tool Assist mới khi nâng cấp Server).
+        Máy scope custom không đụng. Trả số máy đã cập nhật."""
+        changed = 0
+        for rec in self._machines().values():
+            if rec.get("status") != "approved":
+                continue
+            profile = rec.get("scope_profile")
+            if profile not in ("full", "restricted"):
+                continue
+            scope = scope_for_profile(profile)
+            current = list(rec.get("desired_scope") or [])
+            # Chi nang cap khi scope hien tai dung profile CU (truoc
+            # 1.4.0); scope tay/restore khac profile thi giu nguyen.
+            assist = {x for x in ALL_TOOLS if x.startswith("assist_")
+                      or x in ("background_action", "guide_marker",
+                               "dry_run_action", "instant_command",
+                               "command_batch", "latency_metrics",
+                               "screen_stream_start",
+                               "screen_stream_poll",
+                               "screen_stream_stop")}
+            old = sorted(set(scope or []) - assist)
+            if scope is not None and current == old:
+                rec["desired_scope"] = scope
+                changed += 1
+        if changed:
+            self.store.save()
+        return changed
 
     def set_target_version(self, machine_id: str, version) -> bool:
         """Đặt bản client đích Quản trị viên muốn máy nâng cấp tới (None = xóa).

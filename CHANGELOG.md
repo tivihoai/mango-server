@@ -3,6 +3,40 @@
 All notable changes to Mango Server and Mango Client are documented here.
 Versions follow the pair `Server x.y.z + Client a.b.c`.
 
+## Server 1.4.0 + Client 2.3.0 — 2026-12-17 — Snapshot/rollback + Assist (không voice)
+
+- **Snapshot đặt tên** trong `<server_root>/snapshots/<id>/`: code
+  Server + toàn bộ data (registry/auth/oauth/packages/installers,
+  audit, signing key, gói nâng cấp + file cài đặt) + script gốc,
+  kèm `manifest.json` SHA-256/size từng file. Dashboard (Quản lý
+  Server) + API `/api/snapshots*`: tạo, liệt kê, export zip, xóa,
+  restore. CLI `run_server.py snapshot-create/list/validate`.
+- **Restore staged ngoài tiến trình Server:** validate fail-closed
+  (hash/cấu trúc JSON/code bắt buộc), tự tạo pre-restore snapshot,
+  worker dừng Server, thay code+data (rename, fallback copy-sync khi
+  Windows khóa thư mục), chạy lại, poll `/health`; health fail thì
+  tự rollback về bản trước restore. Giữ nguyên mật khẩu quản trị,
+  token Agent, OAuth, máy/scope/trạng thái duyệt, packages.
+- Snapshot live `pre140-20261217` đã tạo + validate trên host ở
+  Phase 1, không rollback live.
+- **Assist (13 tool mới, tổng 113; Restricted 70 = 62 cũ + 8 an
+  toàn):** `background_action` (Windows UIA pattern / macOS
+  Accessibility AXPress+set-value / Linux AT-SPI, không di con trỏ;
+  fallback Drive chỉ khi `allow_fallback=true`), `guide_marker`
+  (marker/label/vòng/mũi tên, không bao giờ thao tác; Windows
+  MangoOverlay, Mac/Linux overlay tkinter nếu có, không thì notify +
+  tọa độ), `dry_run_action`, `screen_stream_start/poll/stop`
+  (frame-diff change-gated, timestamp, downscale, crop theo app, che
+  ô mật khẩu không đọc giá trị, trần băng thông), `instant_command`
+  (parser text EN/VI: scroll/tab/press/click/type/open), 
+  `command_batch` (tuần tự, dừng khi lỗi, recheck ref phần tử),
+  safety gate xác nhận 2 bước cho gửi/xóa/thanh toán/credential,
+  Esc-stop + phát hiện người dùng giành con trỏ, mode
+  drive/background/guide/dry_run cưỡng chế cả tool cũ,
+  `latency_metrics` (observation/transport/inference/dispatch/app/
+  feedback) + dashboard/API `/api/latency` và panel Assist trong chi
+  tiết máy. Không voice/STT/TTS.
+
 ## Server 1.3.3 — 2026-12-17 — Duyệt máy gán scope Full mặc định
 
 - **Duyệt máy = Full scope mặc định:** bấm Duyệt trên dashboard, Server

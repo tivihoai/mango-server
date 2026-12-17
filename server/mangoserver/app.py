@@ -38,6 +38,7 @@ from . import VERSION
 from .auth import AuthStore
 from .dashboard import Sessions, dashboard_page, make_dashboard_routes, redirect_root
 from .hub import MachineHub
+from .latency import LatencyStore
 from .installers import InstallerStore
 from .mcp_endpoint import AuthFailLimiter, RateLimiter, Router, make_mcp_handler
 from .monitor import MachineMonitor
@@ -54,6 +55,7 @@ from .oauth import (
 from .packages import PackageSigner, PackageStore, compare_versions
 from .registry import Registry
 from .security import real_client_ip
+from .snapshots import SnapshotManager
 from .store import AuditLog, JsonStore
 
 # Giới hạn kết nối WS chưa xác thực (1.2.2, R10): tối đa 100, chờ
@@ -91,7 +93,9 @@ async def _security_headers_middleware(request, call_next):
 
 
 def build_app(data_dir, version: str = VERSION,
-              host: str = "127.0.0.1", port: int = 8443):
+              host: str = "127.0.0.1", port: int = 8443,
+              snapshot_code_dir=None, snapshot_root_dir=None,
+              snapshot_start_mode=None):
     """Tạo Starlette app. `data_dir` chứa registry.json, auth.json,
     audit.jsonl, packages.json + thư mục packages/. Gọi 1 lần lúc khởi
     động Server. `host`/`port`/`data_dir` được lưu vào app.state để
@@ -108,6 +112,8 @@ def build_app(data_dir, version: str = VERSION,
     installers_store = JsonStore(f"{data_dir}/installers.json", {"installers": {}})
     audit = AuditLog(f"{data_dir}/audit.jsonl")
     registry = Registry(registry_store)
+    # 1.4.0: profile full/restricted nhận tool Assist mới.
+    _scope_refreshed = registry.refresh_profile_scopes()
     # Gán số thứ tự đăng ký còn thiếu cho máy cũ (đăng ký trước khi có
     # reg_no, port từ live 1.2.3): xếp theo created_at, không đổi số đã có.
     registry.ensure_reg_nos()
@@ -120,7 +126,9 @@ def build_app(data_dir, version: str = VERSION,
     installers = InstallerStore(installers_store, f"{data_dir}/installers")
     # Monitor 1.2.0: ping 10s + stats 5 phút cho dashboard mới.
     monitor = MachineMonitor(registry, hub, audit)
-    router = Router(registry, hub, audit, packages=packages)
+    latency = LatencyStore()
+    router = Router(registry, hub, audit, packages=packages,
+                    latency=latency)
     limiter = AuthFailLimiter()
     enroll_limiter = AuthFailLimiter(max_failures=5, window_seconds=60, block_seconds=300)
     # 1.2.2: limiter cho /api/login — 5 lần sai / 5 phút / IP thì khóa
@@ -149,6 +157,11 @@ def build_app(data_dir, version: str = VERSION,
     # 1.3.0: giới hạn đăng ký client động — 10 lần/giờ/IP.
     oauth_register_limiter = RateLimiter(10, 3600)
 
+    # Phase 1 (ship 1.4.0): snapshot + rollback toàn bộ Server.
+    snapshots = SnapshotManager(
+        data_dir, code_dir=snapshot_code_dir, root_dir=snapshot_root_dir,
+        version=version, host=host, port=port, audit=audit,
+        start_mode=snapshot_start_mode)
     mcp_handler = make_mcp_handler(auth, router, limiter, oauth)
     dash = make_dashboard_routes()
 
@@ -370,6 +383,7 @@ def build_app(data_dir, version: str = VERSION,
         Route("/api/oauth-settings", dash["oauth_settings_get"], methods=["GET"]),
         Route("/api/oauth-settings", dash["oauth_settings_set"], methods=["POST"]),
         Route("/api/audit", dash["audit_list"], methods=["GET"]),
+        Route("/api/latency", dash["latency"], methods=["GET"]),
         # 1.2.3 (port từ live): sao lưu/khôi phục registry, khởi động lại
         # Server, xem log Server.
         Route("/api/backup/registry", dash["backup_registry"], methods=["GET"]),
@@ -377,6 +391,17 @@ def build_app(data_dir, version: str = VERSION,
               methods=["POST"]),
         Route("/api/server/restart", dash["server_restart"], methods=["POST"]),
         Route("/api/server/logs", dash["server_logs"], methods=["GET"]),
+        # Phase 1 (ship 1.4.0): snapshot + rollback toàn bộ Server.
+        Route("/api/snapshots", dash["snapshots_list"], methods=["GET"]),
+        Route("/api/snapshots", dash["snapshots_create"], methods=["POST"]),
+        Route("/api/snapshots/{snapshot_id}", dash["snapshot_detail"],
+              methods=["GET"]),
+        Route("/api/snapshots/{snapshot_id}/export", dash["snapshot_export"],
+              methods=["GET"]),
+        Route("/api/snapshots/{snapshot_id}/restore", dash["snapshot_restore"],
+              methods=["POST"]),
+        Route("/api/snapshots/{snapshot_id}/delete", dash["snapshot_delete"],
+              methods=["POST"]),
         Route("/api/packages", dash["packages_list"], methods=["GET"]),
         Route("/api/packages", dash["packages_upload"], methods=["POST"]),
         Route("/api/packages/{version}", dash["packages_delete"],
@@ -436,6 +461,11 @@ def build_app(data_dir, version: str = VERSION,
     app.state.oauth_token_limiter = oauth_token_limiter
     app.state.oauth_register_limiter = oauth_register_limiter
     app.state.sessions = sessions
+    app.state.snapshots = snapshots
+    app.state.latency = latency
+    if _scope_refreshed:
+        audit.append("server.scope_profile_refresh", ok=True,
+                     count=_scope_refreshed)
     return app
 
 

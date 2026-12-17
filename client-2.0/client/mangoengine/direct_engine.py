@@ -13,7 +13,7 @@ Phan quyen 2 lop:
 
 import threading
 
-from mangoengine import core, desktop, gui, server_tools
+from mangoengine import assist, core, desktop, gui, server_tools
 from mangoengine.config import CURRENT_AUTH
 
 
@@ -47,8 +47,10 @@ def build_dispatch_table():
             if callable(fn):
                 table[name] = fn
     # Kiem tra CONTROL_TOOLS phai du (fail-fast nhu agent).
+    table.update(assist.ASSIST_TOOLS)
     for name in sorted(core.CONTROL_TOOLS):
-        fn = getattr(core, name, None) or getattr(desktop, name, None)
+        fn = (getattr(core, name, None) or getattr(desktop, name, None)
+              or assist.ASSIST_TOOLS.get(name))
         if fn is None:
             missing.append(name)
     if missing:
@@ -96,6 +98,18 @@ class DirectEngine:
                                     "message": "DirectEngine: khong co tool '%s'" % name},
                                    ensure_ascii=False)}]}
         args = dict(args or {})
+        _lat = args.pop("_latency", None)
+        if name in ("background_action", "instant_command",
+                    "command_batch") and _lat:
+            args["_latency"] = _lat
+        import time as _time
+        _t0 = _time.time()
+        try:
+            assist.enforce_legacy(name)
+        except MangoError as exc:
+            return {"isError": True, "content": [{
+                "type": "text",
+                "text": json.dumps(exc.to_dict(), ensure_ascii=False)}]}
         # Client 2.1 chay bang SYSTEM o session 0 (khong co desktop):
         # tool dieu khien (CONTROL_TOOLS) chuyen sang GUI agent qua IPC.
         # Dang o session nguoi dung thi chay truc tiep nhu 2.0.
@@ -104,6 +118,7 @@ class DirectEngine:
         # Dat CURRENT_AUTH = None: khong co client MCP, chi ap cong
         # quyen toan cuc trong core.require() + chan khi khoa tam ngung.
         token = CURRENT_AUTH.set(None)
+        self._last_dispatch_ms = (_time.time() - _t0) * 1000
         try:
             if name in core.CONTROL_TOOLS:
                 with self._control_lock:
@@ -121,6 +136,12 @@ class DirectEngine:
                                    ensure_ascii=False)}]}
         finally:
             CURRENT_AUTH.reset(token)
+        try:
+            assist.record_latency(name, {**(_lat or {}),
+                "dispatch_ms": getattr(self, "_last_dispatch_ms", 0),
+                "app_ms": (_time.time() - _t0) * 1000})
+        except Exception:
+            pass
         return {"content": [{
             "type": "text",
             "text": json.dumps(result, ensure_ascii=False, default=str)}]}
