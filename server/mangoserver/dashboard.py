@@ -1099,7 +1099,9 @@ def make_dashboard_routes():
                 "Day ban moi can xac nhan tay: gui them \"confirm\": true "
                 "(dashboard se hoi lai truoc khi day)", 400)
         st = request.app.state
-        target = (body or {}).get("target_version") or None
+        # 1.4.1: {"cancel": true} huy target dang cho, dung crash loop.
+        target = ("cancel" if (body or {}).get("cancel")
+                  else (body or {}).get("target_version") or None)
         ok, res = await apply_upgrade_target(
             st.registry, st.hub, st.packages, machine_id, target)
         if not ok:
@@ -1109,8 +1111,12 @@ def make_dashboard_routes():
                         machine_id=machine_id,
                         target_version=res["target_version"],
                         sent=res["sent"], ok=True)
+        # 1.4.2 platform guard: PLATFORM_MISMATCH / INTEGRATED_STACK
+        # tra 400 o tren; thanh cong kem platform/cancelled cho UI.
         return _json_ok({"ok": True, "target_version": res["target_version"],
-                         "sent": res["sent"]})
+                         "sent": res["sent"],
+                         "cancelled": bool(res.get("cancelled")),
+                         "platform": res.get("platform")})
 
     async def machine_restart(request):
         err = _need_auth_post(request)
@@ -2003,8 +2009,10 @@ async function showMachine(id){
   <span id="scopeMsg" class="muted"></span>
   <h4>Nâng cấp client</h4>
   <p class="muted">Bản đích hiện tại: ${esc(m.target_version||'(chưa đặt)')} • Trạng thái nâng cấp: ${esc(m.upgrade_status||'(chưa có)')}</p>
-  <input id="upgradeVersion" placeholder="Bản đích (để trống = mới nhất)">
+  ${(m.version||'').startsWith('0.15.')?'<p><span class="badge bad">⚠ Integrated stack (engine 0.15.x, PC1/PCA): không nâng cấp client zip qua dashboard — server chặn (INTEGRATED_STACK). Chỉ hủy bản đích được.</span></p>':''}
+  <input id="upgradeVersion" placeholder="Bản đích (để trống = bản mới nhất cho nền tảng của máy này)">
   <button class="primary" onclick="doUpgrade('${esc(id)}')">Nâng cấp</button>
+  <button class="danger" onclick="cancelUpgrade('${esc(id)}')">Hủy bản đích</button>
   <h4>Khởi động lại máy</h4>
   <input id="restartDelay" type="number" value="60" placeholder="Trễ (giây, 0..3600)">
   <button onclick="doRestart('${esc(id)}')">Khởi động lại máy</button>
@@ -2366,8 +2374,16 @@ async function doUpgrade(id){
   const v=document.getElementById('upgradeVersion').value.trim();
   // 1.2.2: đẩy bản mới chạy mã với quyền SYSTEM trên máy — hỏi lại
   // admin trước khi đẩy (server cũng yêu cầu confirm:true).
-  if(!confirm('Đẩy bản '+(v||'mới nhất')+' lên máy này? Máy sẽ tự tải gói về và chạy mã với quyền SYSTEM. Chỉ đẩy khi chắc chắn gói đáng tin.')) return;
-  try{ const r=await api('/api/machines/'+id+'/upgrade',{method:'POST',body:JSON.stringify({target_version:v||null,confirm:true})}); alert('Đã đặt bản đích '+r.target_version+(r.sent?' (đã gửi tới máy ngay).':' (máy offline, sẽ nhận khi nối lại).')); showMachine(id); }
+  // 1.4.2: để trống = bản mới nhất ĐÚNG nền tảng của máy; gói sai
+  // nền tảng / máy integrated 0.15 bị server chặn.
+  if(!confirm('Đẩy bản '+(v||'mới nhất cho nền tảng của máy này')+' lên máy này? Máy sẽ tự tải gói về và chạy mã với quyền SYSTEM. Chỉ đẩy khi chắc chắn gói đáng tin.')) return;
+  try{ const r=await api('/api/machines/'+id+'/upgrade',{method:'POST',body:JSON.stringify({target_version:v||null,confirm:true})}); alert('Đã đặt bản đích '+r.target_version+(r.platform?' ('+r.platform+')':'')+(r.sent?' (đã gửi tới máy ngay).':' (máy offline, sẽ nhận khi nối lại).')); showMachine(id); }
+  catch(e){ alert('Lỗi: '+e.message); }
+}
+async function cancelUpgrade(id){
+  // 1.4.1/1.4.2: hủy target đang chờ (dừng crash loop nâng cấp).
+  if(!confirm('Hủy bản đích nâng cấp đang chờ của máy này?')) return;
+  try{ await api('/api/machines/'+id+'/upgrade',{method:'POST',body:JSON.stringify({cancel:true,confirm:true})}); alert('Đã hủy bản đích.'); showMachine(id); }
   catch(e){ alert('Lỗi: '+e.message); }
 }
 async function doRestart(id){

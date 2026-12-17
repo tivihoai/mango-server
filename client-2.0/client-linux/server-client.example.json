@@ -1,7 +1,7 @@
 {
  "audit_log": "",
  "call_timeout_seconds": 60,
- "client_version": "2.3.0",
+ "client_version": "2.3.1",
  "enrollment_token": "",
  "heartbeat_seconds": 30,
  "launch_allowlist": [

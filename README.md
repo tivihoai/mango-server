@@ -12,12 +12,12 @@ the machine can be controlled from the dashboard or from any MCP-compatible
 AI (Claude Desktop, Gemini CLI, ChatGPT, …) through the server's MCP
 endpoint.
 
-- **Server:** Mango Server `1.4.0` — pure Python (Starlette / uvicorn /
+- **Server:** Mango Server `1.4.2` — pure Python (Starlette / uvicorn /
   websockets / MCP).
-- **Client:** Mango Client `2.2.1` — Windows, runs as SYSTEM at startup,
-  101 tools in the engine (100 enabled by default — full scope since
-  Server 1.4.0), self-updates from
-  the server.
+- **Client:** Mango Client `2.3.0` (Windows/macOS) and `2.3.1`
+  (Linux) — Windows runs as SYSTEM at startup, 113 tools in the
+  engine (full scope by default since Server 1.4.0), self-updates
+  from the server.
 
 > **Status:** this project is used in production on a small home setup
 > (one server, a handful of Windows machines). Windows is the tested
@@ -60,12 +60,11 @@ when the server comes back, the machine reconnects by itself.
 
 - **Standard MCP endpoint** — the server *is* an MCP server
   (Streamable HTTP, JSON-RPC 2.0, protocol `2025-06-18`). One connection
-  gives an AI exactly 4 tools:
-  `machine_list`, `machine_status`, `machine_call`, `machine_restart`.
+  gives an AI exactly 5 tools:
+  `machine_list`, `machine_status`, `machine_call`, `machine_restart`,
+  `machine_upgrade` (admin token group only).
   `machine_call` is the universal remote: it runs any of a machine's
-  enabled tools and returns the result. `machine_upgrade` is NOT on
-  MCP (since 1.2.2): pushing a client upgrade is dashboard-only and
-  needs an admin to confirm by hand.
+  enabled tools and returns the result.
 - **Web dashboard** — dark theme, live overview cards (total / online /
   offline / SSH / RDP / last scan), a machine table with real CPU, RAM,
   GPU and disk figures, search and filters, auto-refresh every 10 s, and
@@ -115,9 +114,18 @@ when the server comes back, the machine reconnects by itself.
   downloads it, verifies the SHA-256 **and the Ed25519 signature**
   (the server signs every uploaded package; the client pins the
   server's public key on first contact), installs it and restarts
-  itself. Pushing an upgrade needs an admin to confirm by hand on the
-  dashboard. `machine_restart` reboots a machine remotely. Neither asks
-  the machine's user for confirmation — the server is the authority.
+  itself. Since 1.4.1 a pending target can be cancelled
+  (`{"cancel": true}` on the dashboard, `cancel=true` on MCP
+  `machine_upgrade`, recorded as `cancelled`). Since 1.4.2 a platform
+  guard picks the newest package **for the machine's own platform**
+  when no target is given and rejects wrong-platform packages
+  (`PLATFORM_MISMATCH`); machines running the integrated engine
+  0.15.x stack cannot take a client zip package at all
+  (`INTEGRATED_STACK`, cancel still allowed). Linux Client 2.3.1 runs
+  its updater via `systemd-run --user` so systemd cannot kill it with
+  the service cgroup. `machine_restart` reboots a machine remotely.
+  Neither asks the machine's user for confirmation — the server is
+  the authority.
 - **Per-machine tool scope** — each machine has its own allowed-tool
   list. A call is allowed only if *both* the agent token's groups *and*
   the machine's own scope allow it. Since 1.4.0 approval assigns the
@@ -156,7 +164,7 @@ when the server comes back, the machine reconnects by itself.
 You need one machine for the server (Windows, always on) and one or more
 Windows machines as clients. Full steps: [`INSTALL.md`](INSTALL.md).
 
-1. **Install Mango Server** — run `MangoServer-Setup-1.4.0.exe` on the
+1. **Install Mango Server** — run `MangoServer-Setup-1.4.2.exe` on the
    server machine (double-click, approve the admin prompt). Enter the
    port (default `8443`), the data directory, and an admin password.
    **Save the admin password and the agent token shown at the end** —
@@ -168,9 +176,10 @@ Windows machines as clients. Full steps: [`INSTALL.md`](INSTALL.md).
    `http://127.0.0.1:8443`). Do not expose the bare port to the internet
    without authentication in front of it.
 3. **Install Mango Client on each Windows machine** — run
-   `MangoClient-Setup-2.2.1.exe` (standard: it is pre-configured for
-   your server) or `MangoClient-Setup-2.2.1-CustomHost.exe` (you enter
-   the server host and port at install time). Enter the Windows account
+   `MangoClient-Setup-2.3.0.exe` (standard) or
+   `MangoClient-Setup-2.3.0-CustomHost.exe` (you enter the server
+   host and port at install time; both prompt for the host — an
+   empty or example host stops the install with a clear error). Enter the Windows account
    and password the client should use for screen/keyboard work, then
    click Install.
 4. **Approve the machine** — it appears on the dashboard as *pending*.
@@ -203,7 +212,7 @@ mango-server/
 ├── LICENSE                    MIT (proposed — see below)
 ├── .gitignore
 ├── requirements-server.txt    Python dependencies of the server
-├── server/                    Mango Server 1.4.0 (pure Python)
+├── server/                    Mango Server 1.4.2 (pure Python)
 │   ├── mangoserver/           app, auth, dashboard, hub, MCP endpoint,
 │   │   ├── static/            logo, favicon, icons
 │   │   └── ...                monitor, packages, registry, security
@@ -211,7 +220,7 @@ mango-server/
 │   ├── init_server.py         Manual first-time setup helper
 │   └── start_server.bat       Windows start script
 ├── client-2.0/
-│   └── client/                Mango Client 2.2.1 (Python)
+│   └── client/                Mango Client 2.3.0 (Windows) (Python)
 │       ├── mangoclient/       config, agent link, updater
 │       ├── mangoengine/       the 101 tools (core, desktop, lock, ...)
 │       ├── gui_agent.py       GUI agent (user session)
@@ -220,7 +229,7 @@ mango-server/
 ├── client-setup-2.0/          Mango Client installer (C# GUI + PowerShell)
 │   ├── MangoClientSetup.cs    Standard + CustomHost variants
 │   └── INVESTIGATION-215-217.md  Post-mortem: the 2.1.5–2.1.7 install bug
-├── tests/                     Unit + integration tests (213 tests, all pass)
+├── tests/                     Unit + integration tests
 ├── docs/                      Technical docs (see below)
 └── assets/                    Logo and architecture diagram for this README
 ```
@@ -249,16 +258,17 @@ mango-server/
 See [`BUILD.md`](BUILD.md). In short: the server runs from source with
 Python 3.12 (`pip install -r requirements-server.txt`, then
 `python server/run_server.py start`), and the tests run with
-`python tests/run_tests.py` (213 tests). The Windows `Setup.exe`
+`python tests/run_tests.py`. The Windows `Setup.exe`
 installers are built on Windows with PowerShell + `csc.exe` (.NET
 Framework) and need the **MangoMCP Full package** (Python 3.12 runtime
 plus `agent-desktop.exe` and `MangoOverlay.exe`) — a separate component
 that is not in this repo; see `BUILD.md` for where it comes from.
 
 Prebuilt installers are **not** committed to this repo. They are
-published as **GitHub Release assets** (`MangoServer-Setup-1.4.0.exe`,
-`MangoClient-Setup-2.2.1.exe`,
-`MangoClient-Setup-2.2.1-CustomHost.exe`).
+published as **GitHub Release assets** (`MangoServer-Setup-1.4.2.exe`,
+`MangoServer-1.4.2.zip`, `MangoClient-Setup-2.3.0.exe`,
+`MangoClient-Setup-2.3.0-CustomHost.exe`, `MangoClient-2.3.0.zip`,
+`MangoClient-2.3.0-macOS.zip`, `MangoClient-2.3.1-linux.zip`).
 
 ## Security
 
@@ -280,8 +290,10 @@ published as **GitHub Release assets** (`MangoServer-Setup-1.4.0.exe`,
   clicks rotate on the dashboard. The client refuses to talk to a
   public server without TLS.
 - **Upgrade packages are Ed25519-signed** by the server and verified by
-  the client before they are applied; pushing an upgrade needs a human
-  confirmation on the dashboard and cannot be done through MCP.
+  the client before they are applied; setting or cancelling an upgrade
+  target needs the dashboard admin or an admin-group agent token,
+  and the 1.4.2 platform guard rejects wrong-platform packages and
+  client-zip upgrades for integrated-stack (engine 0.15.x) machines.
 - **Dashboard sessions use CSRF tokens** and security headers
   (CSP, X-Frame-Options, HSTS).
 - **Audit is metadata only.** No file contents, no passwords, no

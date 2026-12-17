@@ -35,6 +35,8 @@ from starlette.responses import JSONResponse, Response
 
 from . import VERSION, toolgroups
 from .hub import CallError
+from .packages import (is_integrated_stack, machine_platform,
+                       package_platform, upgrade_block_reason)
 from .security import real_client_ip
 
 PROTOCOL_VERSION = "2025-06-18"
@@ -90,12 +92,13 @@ TOOLS = [
     },
     {
         "name": "machine_upgrade",
-        "description": "Dat ban client dich cho 1 may (mac dinh la goi moi nhat trong kho). Server gui lenh nang cap qua WebSocket neu may online; may offline se nhan khi noi lai. Chi token co quyen admin moi goi duoc. Gioi han 60 lan/phut/token. Tra {ok, target_version, sent}.",
+        "description": "Dat ban client dich cho 1 may (mac dinh la goi moi nhat DUNG NEN TANG cua may; goi sai nen tang bi tu choi PLATFORM_MISMATCH, may integrated stack engine 0.15.x bi chan INTEGRATED_STACK). cancel=true huy target dang cho. Server gui lenh nang cap qua WebSocket neu may online; may offline se nhan khi noi lai. Chi token co quyen admin moi goi duoc. Gioi han 60 lan/phut/token. Tra {ok, target_version, sent}.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "machine_id": {"type": "string"},
                 "target_version": {"type": "string"},
+                "cancel": {"type": "boolean", "default": False},
             },
             "required": ["machine_id"],
             "additionalProperties": False,
@@ -282,7 +285,8 @@ class Router:
             # chữ ký Ed25519 đi theo gói nâng cấp (xem heartbeat ack).
             # Chỉ token có quyền admin mới gọi được (như machine_restart).
             machine_id = (arguments or {}).get("machine_id", "")
-            target_version = (arguments or {}).get("target_version") or None
+            target_version = ("cancel" if (arguments or {}).get("cancel")
+                              else (arguments or {}).get("target_version") or None)
             if not self._check_call_rate(token_record):
                 self.audit.append("mcp.machine_upgrade", actor=f"agent:{token_name}",
                                   machine_id=machine_id, ok=False,
@@ -307,7 +311,9 @@ class Router:
                               sent=res["sent"], ok=True)
             return _text_result({"ok": True,
                                  "target_version": res["target_version"],
-                                 "sent": res["sent"]})
+                                 "sent": res["sent"],
+                                 "cancelled": bool(res.get("cancelled")),
+                                 "platform": res.get("platform")})
 
         return _tool_error("UNKNOWN_TOOL", f"Khong co tool {name}")
 
@@ -317,11 +323,34 @@ async def apply_upgrade_target(registry, hub, packages, machine_id,
     """Đặt target_version cho máy + gửi upgrade_available ngay nếu máy
     online (§4.2 bước 2). Dùng chung cho dashboard API và MCP tool
     machine_upgrade. Trả (ok, result): result chứa target_version/sent
-    khi ok, hoặc error/message khi lỗi."""
+    khi ok, hoặc error/message khi lỗi.
+
+    Platform guard (1.4.2, sự cố PCA): target trống = gói mới nhất
+    ĐÚNG nền tảng của máy (không còn latest() mọi nền tảng — bản
+    Linux bằng số từng thắng và bị đẩy xuống máy Windows); chỉ định
+    gói sai nền tảng -> PLATFORM_MISMATCH, không đặt target; máy
+    integrated stack (engine 0.15.x) -> INTEGRATED_STACK với mọi gói
+    client zip. Hủy target (cancel) luôn được phép, kể cả máy
+    integrated."""
     rec = registry.get(machine_id)
     if rec is None:
         return False, {"error": "MACHINE_NOT_FOUND",
                        "message": f"Khong tim thay may {machine_id}"}
+    # 1.4.1: huy target dang cho (crash loop nang cap). Truoc day
+    # target_version=null bi hieu la "goi moi nhat", khong huy duoc.
+    # Huy luon duoc phep, ke ca may integrated stack (1.4.2).
+    if isinstance(target_version, str) and target_version.strip().lower() in (
+            "cancel", "none", "off"):
+        registry.set_target_version(machine_id, None)
+        registry.set_upgrade_status(machine_id, "cancelled")
+        return True, {"target_version": None, "sent": False,
+                      "cancelled": True,
+                      "platform": machine_platform(rec)}
+    platform = machine_platform(rec)
+    if is_integrated_stack(rec):
+        code, message = upgrade_block_reason(rec, target_version or "")
+        return False, {"error": code, "message": message,
+                       "platform": platform}
     if target_version:
         pkg = packages.get(target_version) if packages is not None else None
         if pkg is None:
@@ -332,19 +361,27 @@ async def apply_upgrade_target(registry, hub, packages, machine_id,
         if packages is None:
             return False, {"error": "NO_PACKAGES",
                            "message": "Kho goi chua duoc cau hinh"}
-        pkg = packages.latest()
+        pkg = packages.latest_for_platform(platform)
         if pkg is None:
             return False, {"error": "NO_PACKAGES",
-                           "message": "Chua co goi client nao trong kho"}
+                           "message": f"Chua co goi client nao cho nen "
+                                      f"tang {platform} trong kho"}
         target = str(pkg["version"])
+    blocked = upgrade_block_reason(rec, pkg)
+    if blocked is not None:
+        code, message = blocked
+        return False, {"error": code, "message": message,
+                       "platform": platform,
+                       "package_platform": package_platform(pkg)}
     registry.set_target_version(machine_id, target)
-    pkg = packages.get(target) if packages is not None else None
     sent = False
     if pkg is not None:
         sent = await hub.send_upgrade_available(
             machine_id, pkg["version"], pkg.get("sha256", ""),
             int(pkg.get("size", 0)), bool(pkg.get("requires_restart", False)))
-    return True, {"target_version": target, "sent": sent}
+    return True, {"target_version": target, "sent": sent,
+                  "platform": platform,
+                  "package_platform": package_platform(pkg)}
 
 
 class AuthFailLimiter:

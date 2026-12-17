@@ -52,7 +52,8 @@ from .oauth import (
     oauth_token,
     protected_resource_metadata,
 )
-from .packages import PackageSigner, PackageStore, compare_versions
+from .packages import (PackageSigner, PackageStore, compare_versions,
+                       upgrade_block_reason)
 from .registry import Registry
 from .security import real_client_ip
 from .snapshots import SnapshotManager
@@ -284,6 +285,29 @@ def build_app(data_dir, version: str = VERSION,
                     upgrade = None
                     target = rec.get("target_version")
                     client_version = str(rec.get("client_version") or "")
+                    if target:
+                        pkg = packages.get(target)
+                        # Platform guard (1.4.2, phòng thủ tầng cuối):
+                        # target cũ đặt trước guard mà sai nền tảng,
+                        # hoặc máy integrated stack (engine 0.15.x),
+                        # thì KHÔNG gửi upgrade trong ack nữa — xóa
+                        # target, đánh dấu cancelled, ghi audit. Đây
+                        # là đường từng đẩy gói Linux xuống PCA mỗi
+                        # heartbeat gây crash loop.
+                        blocked = upgrade_block_reason(
+                            rec, pkg if pkg is not None else target)
+                        if blocked is not None:
+                            code, _message = blocked
+                            registry.set_target_version(machine_id, None)
+                            registry.set_upgrade_status(
+                                machine_id, "cancelled")
+                            audit.append(
+                                "ws.upgrade_blocked",
+                                machine_id=machine_id,
+                                target_version=target,
+                                error_code=code, ok=False)
+                            target = None
+                            pkg = None
                     if target:
                         pkg = packages.get(target)
                         if (pkg is not None

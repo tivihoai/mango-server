@@ -10,6 +10,7 @@ Type=simple
 ExecStart=/usr/bin/python3 %h/.local/share/MangoClient/run_client.py --config %h/.config/MangoClient/server-client.json
 Restart=on-failure
 RestartSec=5
+KillMode=process
 StandardOutput=append:%h/.local/share/MangoClient/logs/client.log
 StandardError=append:%h/.local/share/MangoClient/logs/client.log
 

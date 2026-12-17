@@ -43,7 +43,7 @@ from pathlib import Path
 
 from .errors import MangoError, invalid_args, permission_denied, platform_unsupported
 
-VERSION = "2.3.0"
+VERSION = "2.3.1"
 
 STARTED_AT = time.time()
 
@@ -87,7 +87,7 @@ CONTROL_TOOLS = frozenset({
     "desktop_toggle", "desktop_scroll", "desktop_press", "desktop_launch",
     "desktop_list_apps", "desktop_list_windows", "desktop_focus_window",
     "desktop_wait", "desktop_clipboard_get", "desktop_clipboard_set",
-    # Assist 2.3.0: background/guide/dry-run/stream/instant/batch
+    # Assist 2.3.1: background/guide/dry-run/stream/instant/batch
     "assist_status", "assist_mode_set", "assist_stop", "assist_confirm", "background_action", "guide_marker", "dry_run_action", "instant_command", "command_batch", "screen_stream_start", "screen_stream_poll", "screen_stream_stop", "latency_metrics",
 })
 

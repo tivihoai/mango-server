@@ -3,6 +3,35 @@
 All notable changes to Mango Server and Mango Client are documented here.
 Versions follow the pair `Server x.y.z + Client a.b.c`.
 
+## Server 1.4.2 + Linux Client 2.3.1 — 2026-12-17 — Platform guard nâng cấp + sửa updater Linux
+
+- **Platform guard (Server 1.4.2):** đặt target nâng cấp trống chọn
+  gói mới nhất **đúng nền tảng** của máy (Windows/macOS/Linux theo
+  hậu tố gói); gói sai nền tảng bị từ chối `PLATFORM_MISMATCH` ở cả
+  dashboard, MCP `machine_upgrade` và tầng heartbeat (target cũ sai
+  nền tảng tự bị hủy + ghi audit, không gửi lệnh xuống máy).
+- **Integrated stack bị chặn:** máy chạy engine tích hợp 0.15.x
+  (PC1/PCA) không nhận gói client zip qua dashboard/MCP
+  (`INTEGRATED_STACK`) — nâng cấp các máy này bằng quy trình riêng,
+  không qua gói client; hủy target vẫn luôn được phép. Dashboard
+  hiện cảnh báo integrated stack trong chi tiết máy.
+- **Linux Client 2.3.1:** updater chạy qua `systemd-run --user` để
+  thoát cgroup của `mango-client.service` (trước đây client thoát
+  code 0, systemd giết updater con trong cùng cgroup trước khi
+  copy/restart — máy offline tới reboot rồi lặp lại); unit thêm
+  `KillMode=process`; script updater ghi log, backup bản cũ,
+  rollback nếu service không lên. Đã verify live: mikssh2 online
+  2.3.1 (72 tool) sau nâng cấp.
+- Windows/macOS Client giữ **2.3.0**, Android giữ **1.1.9**,
+  MangoMCP engine giữ **0.15.0** (sản phẩm riêng).
+
+## Server 1.4.1 — 2026-12-17 — Hủy target nâng cấp
+
+- **Hủy target đang chờ:** dashboard gửi `{"cancel": true}` và MCP
+  `machine_upgrade` nhận `cancel=true` để hủy bản đích đang chờ
+  (dừng crash loop nâng cấp), ghi đúng trạng thái `cancelled`;
+  hủy được phép kể cả với máy integrated stack.
+
 ## Server 1.4.0 + Client 2.3.0 — 2026-12-17 — Snapshot/rollback + Assist (không voice)
 
 - **Snapshot đặt tên** trong `<server_root>/snapshots/<id>/`: code

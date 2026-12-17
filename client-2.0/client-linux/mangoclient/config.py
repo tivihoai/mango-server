@@ -93,7 +93,7 @@ DEFAULT_ALLOWED_TOOLS = [
     "send_keys", "set_display_resolution", "set_window_state", "snapshot",
     "stat_file", "system_info", "terminate_process", "ui_find", "ui_tree",
     "user_list", "wait_for_pixel", "wait_for_window", "write_text_file",
-    # Assist 2.3.0
+    # Assist 2.3.1
     "assist_status", "assist_mode_set", "assist_stop", "assist_confirm", "background_action", "guide_marker", "dry_run_action", "instant_command", "command_batch", "screen_stream_start", "screen_stream_poll", "screen_stream_stop", "latency_metrics",
 ]
 # Secret máy xoay định kỳ (2.2.1): client tự xin secret mới khi secret
