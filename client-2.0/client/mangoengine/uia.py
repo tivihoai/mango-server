@@ -70,6 +70,7 @@ def _info(c) -> dict:
         "center": center,
         "enabled": bool(c.IsEnabled),
         "offscreen": bool(c.IsOffscreen),
+        "is_password": bool(getattr(c, "IsPassword", False)),
     }
 
 
@@ -288,12 +289,15 @@ def window_text(window_title: str, max_chars: int = 6000) -> dict:
         try:
             text = None
             if node.ControlTypeName in ("EditControl", "DocumentControl", "ComboBoxControl"):
-                try:
-                    vp = node.GetValuePattern()
-                    if vp and vp.Value:
-                        text = vp.Value
-                except Exception:
-                    pass
+                if getattr(node, "IsPassword", False):
+                    text = None  # khong bao gio doc gia tri o mat khau
+                else:
+                    try:
+                        vp = node.GetValuePattern()
+                        if vp and vp.Value:
+                            text = vp.Value
+                    except Exception:
+                        pass
             if text is None and node.ControlTypeName == "TextControl" and node.Name:
                 text = node.Name
             if text:
@@ -307,3 +311,58 @@ def window_text(window_title: str, max_chars: int = 6000) -> dict:
     joined = "\n".join(lines)
     return {"window": _info(root), "text": joined[:max_chars], "lines": len(lines),
             "truncated": len(joined) > max_chars}
+
+
+def background_act(action, name, text=None, control_type=None,
+                   window_title=None, direction="down", amount=3):
+    """Thao tac nen qua UIA pattern, khong di con tro (2.3.0).
+    Khong co pattern phu hop -> BACKGROUND_UNSUPPORTED (khong tu
+    fallback chuot; caller quyet dinh allow_fallback)."""
+    node = _find_one(name, control_type, window_title)
+    info = _info(node)
+    act = str(action).lower()
+    def unsupported(why):
+        return MangoError("BACKGROUND_UNSUPPORTED",
+                          f"UIA khong thao tac nen duoc '{name}': {why}",
+                          retryable=False)
+    if act in ("click", "toggle", "select"):
+        for getter, method in (("GetInvokePattern", "Invoke"),
+                               ("GetTogglePattern", "Toggle"),
+                               ("GetSelectionItemPattern", "Select"),
+                               ("GetExpandCollapsePattern", "Expand")):
+            try:
+                pattern = getattr(node, getter)()
+            except Exception:
+                pattern = None
+            if pattern:
+                getattr(pattern, method)()
+                return {**info, "method": "uia_" + method.lower()}
+        raise unsupported("khong co Invoke/Toggle/Selection/Expand pattern")
+    if act in ("type", "set_value"):
+        try:
+            pattern = node.GetValuePattern()
+        except Exception:
+            pattern = None
+        if not pattern:
+            raise unsupported("khong co Value pattern")
+        if act == "type" and not info["is_password"]:
+            current = pattern.Value or ""
+            pattern.SetValue(current + (text or ""))
+        else:
+            # O mat khau: khong doc gia tri cu, chi dat gia tri moi.
+            pattern.SetValue(text or "")
+        return {**info, "method": "uia_value_pattern"}
+    if act == "scroll":
+        try:
+            pattern = node.GetScrollPattern()
+        except Exception:
+            pattern = None
+        if not pattern:
+            raise unsupported("khong co Scroll pattern")
+        # ScrollAmount: 0=NoAmount 1=LargeDecrement 2=SmallDecrement
+        # 3=LargeIncrement 4=SmallIncrement (UIA enum)
+        vert = 4 if direction == "down" else 2
+        for _ in range(max(1, int(amount))):
+            pattern.Scroll(0, vert)
+        return {**info, "method": "uia_scroll_pattern"}
+    raise unsupported(f"action {act} chua ho tro nen")

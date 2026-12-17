@@ -114,9 +114,9 @@ class TestFullScope(unittest.TestCase):
     # Server 1.3.3: scope mac dinh FULL 100 tool (duyet may moi la
     # cong; pending khong goi duoc tool nao). Profile Restricted 62
     # tool nam phia Server (toolgroups.RESTRICTED_SCOPE).
-    def test_default_scope_is_100(self):
-        self.assertEqual(len(DEFAULT_ALLOWED_TOOLS), 100)
-        self.assertEqual(len(set(DEFAULT_ALLOWED_TOOLS)), 100)
+    def test_default_scope_is_113(self):
+        self.assertEqual(len(DEFAULT_ALLOWED_TOOLS), 113)
+        self.assertEqual(len(set(DEFAULT_ALLOWED_TOOLS)), 113)
 
     def test_full_tools_in_default(self):
         for tool in ("powershell", "run_command", "registry_set",

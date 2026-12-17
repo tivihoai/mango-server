@@ -37,7 +37,7 @@ class TestMcpHttp(unittest.TestCase):
         r = client.get("/health")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["status"], "ok")
-        self.assertEqual(r.json()["version"], "1.3.3")
+        self.assertEqual(r.json()["version"], "1.4.0")
 
     def test_mcp_requires_bearer(self):
         client, _, _ = _client()

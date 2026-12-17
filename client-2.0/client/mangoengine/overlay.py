@@ -29,7 +29,8 @@ from pathlib import Path
 from . import backend
 
 _lock = threading.Lock()
-_state = {"busy_until": 0, "message": "", "toast": "", "toast_until": 0}
+_state = {"busy_until": 0, "message": "", "toast": "", "toast_until": 0,
+          "marker": None}
 # Khi máy đang khóa (0.10.0), màn hình local chỉ được hiện giao diện
 # nhập pass mở khóa — overlay bận/viền/thông báo không được vẽ đè lên
 # cửa sổ khóa. LockController bật/tắt cờ này khi khóa/mở.
@@ -47,6 +48,7 @@ def set_suppressed(suppressed: bool):
             _state["message"] = ""
             _state["toast"] = ""
             _state["toast_until"] = 0
+            _state["marker"] = None
         _write(force=True)
 
 
@@ -73,6 +75,8 @@ def start(config) -> dict:
         app_dir = Path.cwd()
     _state_path = app_dir / "overlay_state.json"
     _exe_path = app_dir / "MangoOverlay.exe"
+    if not _exe_path.exists() and (app_dir / "bin" / "MangoOverlay.exe").exists():
+        _exe_path = app_dir / "bin" / "MangoOverlay.exe"
     _write(force=True)
     running = _is_running()
     if not running and _exe_path.exists():
@@ -169,3 +173,21 @@ def status() -> dict:
         "running": _is_running() if _started else False,
         "busy": _state["busy_until"] > time.time(),
     }
+
+
+def set_marker(marker) -> dict:
+    """Guide/dry-run marker (2.3.0): ghi truong marker vao
+    overlay_state.json cho MangoOverlay.exe ve vong/mui ten + label.
+    marker=None de xoa. Khong bao gio thao tac len app dich."""
+    if _suppressed and marker:
+        return {"ok": False, "rendered": False, "reason": "lock_suppressed"}
+    if not _started:
+        return {"ok": False, "rendered": False,
+                "reason": "overlay_not_started",
+                "note": "Marker da luu trong state; overlay chua chay "
+                        "nen chua ve duoc."}
+    with _lock:
+        _state["marker"] = marker
+        _write(force=True)
+    return {"ok": True, "rendered": True, "method": "MangoOverlay marker",
+            "marker": marker}

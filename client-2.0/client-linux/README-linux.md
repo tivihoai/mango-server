@@ -141,7 +141,7 @@ systemctl --user status mango-client.service
 # 2. Dashboard: máy hiện online, đúng tên, đúng bản 2.2.3.
 
 # 3. Thử vài tool từ dashboard / Server (sau khi duyệt, scope Full
-#    mặc định 59 tool từ Server 1.3.3):
+#    mặc định 72 tool từ Server 1.4.0 (59 cũ + 13 Assist)):
 #    - system_info, list_processes, list_windows, screenshot
 #    - mouse_move / keyboard_type (sau khi cài xdotool, phien X11)
 #    - clipboard_get_text / clipboard_set_text (sau khi cài xclip)

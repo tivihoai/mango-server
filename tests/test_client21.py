@@ -98,7 +98,7 @@ class TestConfigSetUserPassword(unittest.TestCase):
         self.assertNotIn("config_set_user_password",
                          cfg_mod.DEFAULT_ALLOWED_TOOLS)
         # Scope mac dinh FULL tu Server 1.3.3: 100 tool.
-        self.assertEqual(len(cfg_mod.DEFAULT_ALLOWED_TOOLS), 100)
+        self.assertEqual(len(cfg_mod.DEFAULT_ALLOWED_TOOLS), 113)
         for tool in ("powershell", "run_command", "registry_set",
                      "user_add", "write_text_file", "delete_file",
                      "control_login", "switch_user",
@@ -255,13 +255,13 @@ class TestVersion21(unittest.TestCase):
         """control_status 2.1 bao ban 2.2.1."""
         info, is_err = _call(self.eng, "control_status", {})
         self.assertFalse(is_err, info)
-        self.assertEqual(info.get("core_version"), "2.2.1")
-        self.assertEqual(info.get("client_version"), "2.2.1")
+        self.assertEqual(info.get("core_version"), "2.3.0")
+        self.assertEqual(info.get("client_version"), "2.3.0")
 
     def test_client_version_is_210(self):
         """VERSION cua client la 2.2.1."""
         pkg, _cfg_mod = _load_mangoclient21()
-        self.assertEqual(pkg.VERSION, "2.2.1")
+        self.assertEqual(pkg.VERSION, "2.3.0")
 
     def test_dispatch_still_covers_100_server_tools(self):
         """Van du tool Server (100 — tunnel_info quay lai nhom read khi
@@ -271,7 +271,7 @@ class TestVersion21(unittest.TestCase):
         all_tools = []
         for tools in TOOL_GROUPS.values():
             all_tools.extend(tools)
-        self.assertEqual(len(all_tools), 100)
+        self.assertEqual(len(all_tools), 113)
         self.assertIn("tunnel_info", all_tools)
         missing = [t for t in all_tools if t not in table]
         self.assertEqual(missing, [], f"Thieu tool: {missing}")

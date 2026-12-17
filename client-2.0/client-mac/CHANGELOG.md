@@ -1,5 +1,10 @@
 # CHANGELOG — Mango Client macOS
 
+
+## 2.3.0 — 2026-12-17: Assist (background/guide/dry-run/stream/instant/batch/safety/latency, khong voice)
+
+- 13 tool Assist moi; scope mac dinh tang tuong ung. Gioi han nen
+  tang ghi ro trong assist_status/README.
 ## 2.2.4 — 2026-12-16: enroll khong can ma (codeless), cho duyet tren dashboard
 
 - May moi tu enroll khong can ma dang ky: `run_client.py` khong con

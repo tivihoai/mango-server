@@ -87,6 +87,8 @@ DEFAULT_ALLOWED_TOOLS = [
     "auto_logon_disable", "auto_logon_enable", "control_login",
     "control_logout", "registry_get", "registry_set", "switch_user",
     "user_add", "user_remove", "user_set_default",
+    # Assist 2.3.0
+    "assist_status", "assist_mode_set", "assist_stop", "assist_confirm", "background_action", "guide_marker", "dry_run_action", "instant_command", "command_batch", "screen_stream_start", "screen_stream_poll", "screen_stream_stop", "latency_metrics",
 ]
 
 # Secret máy xoay định kỳ (2.2.1): client tự xin secret mới khi secret

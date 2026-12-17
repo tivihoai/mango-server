@@ -11,4 +11,4 @@ cai dat bang systemd user service (thay vi Scheduled Task).
 
 Chua duoc test tren may Ubuntu that — xem README-linux.md.
 """
-VERSION = "2.2.3"
+VERSION = "2.3.0"

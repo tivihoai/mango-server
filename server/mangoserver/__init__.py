@@ -1,4 +1,4 @@
-"""Mango Server 1.2 — package chính của Server.
+"""Mango Server 1.4 — package chính của Server.
 
 Server chạy trên máy ảo Windows 10 (thư mục C:\\MangoMCPServer\\), cổng
 mặc định 8443 (HTTP local — TLS do Cloudflare Tunnel lo), 1 tiến trình
@@ -18,5 +18,10 @@ thì mới điều khiển được (mã đăng ký cũ vẫn dùng được n�
 Mới ở 1.3.3: duyệt máy gán scope mặc định Full (toàn bộ 100 tool);
 admin có thể chọn Restricted (62 tool thu hẹp cũ) lúc duyệt. Máy
 pending vẫn không gọi được tool nào.
+
+Mới ở 1.4.0: snapshot/rollback toàn bộ Server; Assist (client 2.3.0):
+background UIA/AX/AT-SPI, guide/dry-run marker, frame-diff stream che
+ô mật khẩu, instant command, command batch, safety gate xác nhận 2
+bước, latency metrics + dashboard/API. Không voice.
 """
-VERSION = "1.3.3"
+VERSION = "1.4.0"

@@ -1,7 +1,7 @@
 #!/bin/sh
-# Cai dat Mango Client Linux (Ubuntu) 2.2.3.
+# Cai dat Mango Client Linux (Ubuntu) 2.3.0.
 #
-# Cach dung (trong thu muc vua giai nen MangoClient-2.2.3-linux.zip):
+# Cach dung (trong thu muc vua giai nen MangoClient-2.3.0-linux.zip):
 #   sh install.sh --server-url https://your-server.example.com:8443
 #   # KHONG can ma dang ky: client tu enroll, may moi cho duyet tren dashboard.
 #   # Chi khi noi Server cu con bat ma moi them: --enroll-token <ma-dang-ky>
@@ -164,7 +164,7 @@ else
 fi
 
 echo ""
-echo "XONG. Mango Client Linux 2.2.3 da cai:"
+echo "XONG. Mango Client Linux 2.3.0 da cai:"
 echo "  Code:   $INSTALL_DIR"
 echo "  Config: $CONFIG_FILE"
 echo "  Log:    $HOME/.local/share/MangoClient/logs/client.log"

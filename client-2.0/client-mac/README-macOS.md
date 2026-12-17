@@ -1,4 +1,4 @@
-# Mango Client macOS 2.2.4
+# Mango Client macOS 2.3.0
 
 Client macOS cho Mango Server — cùng giao thức với bản Windows 2.2.1
 (enroll không cần mã — máy mới chờ duyệt trên dashboard;
@@ -31,7 +31,7 @@ engine chạy bằng lệnh macOS, cài đặt bằng launchd.
 ## Cài đặt (khuyên dùng)
 
 ```sh
-# 1. Giải nén MangoClient-2.2.4-macOS.zip, vào thư mục vừa giải nén.
+# 1. Giải nén MangoClient-2.3.0-macOS.zip, vào thư mục vừa giải nén.
 # 2. Chạy install.sh (thay URL Server thật; KHÔNG cần mã đăng ký):
 sh install.sh --server-url https://your-server.example.com:8443
 # Server cũ còn bắt mã thì thêm: --enroll-token <ma-dang-ky>
@@ -135,7 +135,7 @@ tail -20 ~/Library/Logs/MangoClient/client.log
 #    Phải thấy "Da noi Server." (và "Enroll xong" nếu vừa enroll).
 launchctl list com.mango.client
 
-# 2. Dashboard: máy hiện online, đúng tên, đúng bản 2.2.4.
+# 2. Dashboard: máy hiện online, đúng tên, đúng bản 2.3.0.
 
 # 3. Thử vài tool từ dashboard / Server (theo scope mặc định 86 tool):
 #    - system_info, list_processes, list_windows, screenshot
@@ -156,7 +156,7 @@ launchctl list com.mango.client
 ## Mo rong tool 2.2.3 (86 tool)
 
 Tu 2.2.3, scope mac dinh co 86 tool, gan bang
-Windows (100 tool). Nhom moi:
+Windows (113 tool). Nhom moi:
 
 - `run_command` (zsh mac dinh), ghi/xoa file, kill_process.
 - Bo `desktop_*` (21 tool): tim/click/go/chon/cuon/chu so theo nhan
@@ -283,7 +283,7 @@ Stub rõ ràng (trả `PLATFORM_UNSUPPORTED`, không crash) — mở dashboard
 ## Cấu trúc gói
 
 ```text
-MangoClient-2.2.4-macOS.zip        (flat — không có thư mục gốc, giống gói Windows,
+MangoClient-2.3.0-macOS.zip        (flat — không có thư mục gốc, giống gói Windows,
                                      để đường nâng cấp tự động copy đè đúng chỗ)
 ├── install.sh                     (cài đặt, +x)
 ├── uninstall.sh                   (gỡ cài đặt, +x)
@@ -292,7 +292,7 @@ MangoClient-2.2.4-macOS.zip        (flat — không có thư mục gốc, giốn
 ├── server-client.example.json     (mẫu config — host để trống, không có host thật)
 ├── run_client.py                  (điểm chạy chính)
 ├── mangoclient/
-│   ├── __init__.py                (VERSION = "2.2.4")
+│   ├── __init__.py                (VERSION = "2.3.0")
 │   ├── agent.py                   (WebSocket/heartbeat/upgrade/xoay secret — như Windows,
 │   │                               chỉ khác migrate secret sang Keychain;
 │   │                               + tự sửa lỗi 2.2.2: watchdog, dispatch nền,

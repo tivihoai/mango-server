@@ -145,9 +145,9 @@ Lỗi cũng trả cùng dạng nhưng `isError: true` và JSON có
      và tool thuộc nhóm mà token có (xem bảng nhóm bên dưới).
   2. **Máy client** (phía máy con): tool nằm trong `server_allowed_tools`
      của máy đó trong `server-client.json` (từ Server 1.3.3 duyệt máy
-     gán scope Full mặc định — toàn bộ 100 tool gồm PowerShell,
+     gán scope Full mặc định — toàn bộ 113 tool gồm PowerShell,
      `run_command`, registry, quản lý user, ghi file; admin chọn
-     Restricted lúc duyệt thì còn 62 tool thu hẹp cũ).
+     Restricted lúc duyệt thì còn 70 tool thu hẹp).
 - Máy chưa được Quản trị viên duyệt → `MACHINE_NOT_APPROVED`. Máy offline →
   `MACHINE_OFFLINE`. Token không đủ nhóm → `TOOL_GROUP_DENIED`.
   Tool không có trong bảng nhóm mặc định thuộc nhóm `admin` (fail-closed).

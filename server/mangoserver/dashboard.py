@@ -379,17 +379,29 @@ def make_dashboard_routes():
         # bị chặn ngay thay vì tới máy mới lỗi.
         if tool not in toolgroups.ALL_TOOLS:
             return _json_err(f"Tool khong ton tai: {tool}", 400)
+        import time as _time
+        _t0 = _time.time()
         try:
             result = await st.hub.call(machine_id, tool, args)
         except CallError as exc:
+            _ms = round((_time.time() - _t0) * 1000, 2)
+            if getattr(st, "latency", None) is not None:
+                st.latency.record(machine_id, tool,
+                                  {"transport_ms": _ms, "total_ms": _ms},
+                                  ok=False, actor="dashboard")
             st.audit.append("dashboard.machine_call", actor="admin:dashboard",
                             machine_id=machine_id, tool=tool, ok=False,
-                            error_code=exc.code,
+                            error_code=exc.code, latency_ms=_ms,
                             args=summarize_args(args))
             return _json_err(f"{exc.code}: {exc.message}", 502)
+        _ms = round((_time.time() - _t0) * 1000, 2)
+        if getattr(st, "latency", None) is not None:
+            st.latency.record(machine_id, tool,
+                              {"transport_ms": _ms, "total_ms": _ms},
+                              ok=True, actor="dashboard")
         st.audit.append("dashboard.machine_call", actor="admin:dashboard",
                         machine_id=machine_id, tool=tool, ok=True,
-                        args=summarize_args(args))
+                        latency_ms=_ms, args=summarize_args(args))
         return _json_ok({"ok": True, "result": result})
 
     async def machine_admin(request):
@@ -653,6 +665,23 @@ def make_dashboard_routes():
             limit = 200
         return _json_ok({"entries": request.app.state.audit.read_last(max(1, min(limit, 500)))})
 
+    async def latency(request):
+        """1.4.0: latency metrics Server (transport/total + chặng agent
+        báo). ?machine_id=&limit="""
+        err = _need_auth(request)
+        if err:
+            return err
+        try:
+            limit = int(request.query_params.get("limit", "50"))
+        except ValueError:
+            limit = 50
+        store = getattr(request.app.state, "latency", None)
+        if store is None:
+            return _json_ok({"count": 0, "stages": {}, "recent": []})
+        return _json_ok(store.summary(
+            machine_id=request.query_params.get("machine_id") or None,
+            limit=limit))
+
     async def enroll(request):
         """Máy mới enroll để đổi lấy credential bền vững.
         Public (không cần session) nhưng bị giới hạn tốc độ theo IP.
@@ -908,6 +937,104 @@ def make_dashboard_routes():
         return _json_ok({"lines": lines, "total_lines": total,
                          "path": path, "exists": exists,
                          "version": st.version})
+
+    # ----- Snapshot + rollback toàn bộ Server (Phase 1, ship 1.4.0) -----
+    async def snapshots_list(request):
+        err = _need_auth(request)
+        if err:
+            return err
+        st = request.app.state
+        return _json_ok({"snapshots": st.snapshots.list(),
+                         "snapshots_dir": str(st.snapshots.snapshots_dir)})
+
+    async def snapshots_create(request):
+        err = _need_auth_post(request)
+        if err:
+            return err
+        st = request.app.state
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        from .snapshots import SnapshotError
+        try:
+            created = st.snapshots.create(name=str(body.get("name", "")))
+        except SnapshotError as exc:
+            return _json_err(str(exc), 400)
+        except Exception as exc:
+            return _json_err("Khong tao duoc snapshot: %s" % exc, 500)
+        return _json_ok({"ok": True, "snapshot": created})
+
+    async def snapshot_detail(request):
+        err = _need_auth(request)
+        if err:
+            return err
+        st = request.app.state
+        from .snapshots import SnapshotError
+        try:
+            return _json_ok({"snapshot": st.snapshots.describe(
+                request.path_params["snapshot_id"])})
+        except SnapshotError as exc:
+            return _json_err(str(exc), 404)
+
+    async def snapshot_export(request):
+        err = _need_auth(request)
+        if err:
+            return err
+        st = request.app.state
+        from .snapshots import SnapshotError
+        snapshot_id = request.path_params["snapshot_id"]
+        try:
+            zip_path = st.snapshots.export_zip(snapshot_id)
+        except SnapshotError as exc:
+            return _json_err(str(exc), 400)
+        return FileResponse(str(zip_path), media_type="application/zip",
+                            filename="%s.zip" % snapshot_id)
+
+    async def snapshot_restore(request):
+        """Restore snapshot: validate fail-closed, tự tạo pre-restore
+        snapshot, worker ngoài tiến trình dừng Server, thay code+data,
+        chạy lại + health check, health fail thì tự rollback."""
+        err = _need_auth_post(request)
+        if err:
+            return err
+        st = request.app.state
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if body.get("confirm") is not True:
+            return _json_err("Can confirm:true de restore snapshot", 400)
+        from .snapshots import SnapshotError
+        try:
+            result = st.snapshots.schedule_restore(
+                request.path_params["snapshot_id"],
+                confirm_id=str(body.get("confirm_id", "")))
+        except SnapshotError as exc:
+            st.audit.append("snapshot.restore_rejected", actor="admin",
+                            snapshot=request.path_params["snapshot_id"],
+                            ok=False, error=str(exc))
+            return _json_err(str(exc), 400)
+        except Exception as exc:
+            return _json_err("Khong len lich restore duoc: %s" % exc, 500)
+        return _json_ok(result)
+
+    async def snapshot_delete(request):
+        err = _need_auth_post(request)
+        if err:
+            return err
+        st = request.app.state
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        from .snapshots import SnapshotError
+        try:
+            return _json_ok(st.snapshots.delete(
+                request.path_params["snapshot_id"],
+                confirm_id=str(body.get("confirm_id", ""))))
+        except SnapshotError as exc:
+            return _json_err(str(exc), 400)
 
     # ----- Nấc 2 (§2.3): API scope máy -----
     async def machine_scope_get(request):
@@ -1347,11 +1474,14 @@ def make_dashboard_routes():
         "oauth_client_create": oauth_client_create,
         "oauth_client_action": oauth_client_action,
         "oauth_settings_get": oauth_settings_get,
-        "oauth_settings_set": oauth_settings_set,
+        "oauth_settings_set": oauth_settings_set, "latency": latency,
         "enroll": enroll,
         "backup_registry": backup_registry,
         "server_registry_restore": server_registry_restore,
         "server_restart": server_restart, "server_logs": server_logs,
+        "snapshots_list": snapshots_list, "snapshots_create": snapshots_create,
+        "snapshot_detail": snapshot_detail, "snapshot_export": snapshot_export,
+        "snapshot_restore": snapshot_restore, "snapshot_delete": snapshot_delete,
         "downloads": downloads,
         "installers_list": installers_list, "installers_upload": installers_upload,
         "installers_delete": installers_delete,
@@ -1586,6 +1716,13 @@ code{background:#1e293b;padding:1px 5px;border-radius:4px;font-size:12px}
     <input id="restoreFile" type="file" accept=".json">
     <button class="primary" onclick="restoreRegistry()">Khôi phục registry</button>
     <p id="restoreMsg" class="muted"></p>
+    <h3>Snapshot + rollback toàn bộ Server</h3>
+    <p class="muted">Snapshot gồm code Server + toàn bộ dữ liệu (máy/scope, mật khẩu quản trị, token Agent, OAuth, gói nâng cấp, file cài đặt, khóa ký). Restore sẽ tự tạo snapshot dự phòng trước, dừng Server, thay code+dữ liệu, chạy lại và kiểm tra sức khỏe; nếu lỗi sẽ tự quay về bản trước restore. File export chứa dữ liệu nhạy cảm (hash token/mật khẩu) — giữ như file mật khẩu.</p>
+    <input id="snapName" placeholder="Tên snapshot (vd: truoc-nang-cap-1.4.0)">
+    <button class="primary" onclick="createSnapshot()">Tạo snapshot</button>
+    <button onclick="loadSnapshots()">Tải danh sách</button>
+    <p id="snapMsg" class="muted"></p>
+    <div id="snapList"><p class="muted">Chưa tải danh sách snapshot.</p></div>
     <h3>Khởi động lại Server</h3>
     <p class="muted">Server sẽ dừng rồi tự chạy lại trong ~15 giây. Trang sẽ tự tải lại.</p>
     <button class="danger" onclick="restartServer()">Khởi động lại Server</button>
@@ -1660,7 +1797,7 @@ function showTab(name){
   if(name==='tokens') loadTokens();
   if(name==='oauth') loadOAuth();
   if(name==='config') loadConfig();
-  if(name==='server'){ loadServerInfo(); loadServerLogs(); }
+  if(name==='server'){ loadServerInfo(); loadServerLogs(); loadSnapshots(); }
   if(name==='downloads') loadDownloads();
 }
 function loadAll(){ loadOverview(); loadTokens(); loadOAuth(); loadAudit(); loadConfig(); loadDownloads(); }
@@ -1851,7 +1988,7 @@ async function showMachine(id){
   <label>Scope khi duyệt:
     <select id="scopeProfile">
       <option value="full" ${m.scope_profile==='restricted'?'':'selected'}>Full (mặc định) — toàn bộ tool</option>
-      <option value="restricted" ${m.scope_profile==='restricted'?'selected':''}>Restricted — 62 tool thu hẹp</option>
+      <option value="restricted" ${m.scope_profile==='restricted'?'selected':''}>Restricted — 70 tool thu hẹp (62 cũ + 8 Assist an toàn)</option>
     </select>
   </label>
   <button onclick="machineAct('${esc(id)}','approve')">Duyệt</button>
@@ -1872,6 +2009,23 @@ async function showMachine(id){
   <input id="restartDelay" type="number" value="60" placeholder="Trễ (giây, 0..3600)">
   <button onclick="doRestart('${esc(id)}')">Khởi động lại máy</button>
   <span id="restartMsg" class="muted"></span>
+  <h4>Assist 2.3.0 (background / guide / dry-run / stream)</h4>
+  <p class="muted">Mode: drive = điều khiển như cũ; background = UIA/AX/AT-SPI không di con trỏ; guide = chỉ chỉ marker; dry_run = xem trước. Hành động gửi/xóa/thanh toán/credential phải xác nhận 2 bước trên máy (assist_confirm).</p>
+  <select id="assistMode"><option value="drive">drive</option><option value="background">background</option><option value="guide">guide</option><option value="dry_run">dry_run</option></select>
+  <button onclick="assistCall('${esc(id)}','assist_mode_set',{mode:document.getElementById('assistMode').value})">Đặt mode</button>
+  <button onclick="assistCall('${esc(id)}','assist_status',{})">Trạng thái</button>
+  <button class="danger" onclick="assistCall('${esc(id)}','assist_stop',{reason:'dashboard stop'})">Dừng (stop)</button>
+  <button onclick="assistCall('${esc(id)}','latency_metrics',{})">Latency máy</button>
+  <button onclick="loadLatency('${esc(id)}')">Latency Server</button>
+  <input id="assistCmd" placeholder="Lệnh tức thì: scroll down 3 / click Save / type hello into Name / cuon xuong">
+  <button class="primary" onclick="assistCall('${esc(id)}','instant_command',{command:document.getElementById('assistCmd').value})">Chạy lệnh</button>
+  <input id="assistTarget" placeholder="Tên phần tử (guide/dry-run/background click)">
+  <button onclick="assistCall('${esc(id)}','guide_marker',{name:document.getElementById('assistTarget').value})">Guide</button>
+  <button onclick="assistCall('${esc(id)}','dry_run_action',{action:'click',name:document.getElementById('assistTarget').value})">Dry-run click</button>
+  <button onclick="assistCall('${esc(id)}','background_action',{action:'click',name:document.getElementById('assistTarget').value})">Background click</button>
+  <button onclick="assistStream('${esc(id)}')">Stream: start+poll</button>
+  <button onclick="assistCall('${esc(id)}','screen_stream_stop',{})">Stream stop</button>
+  <pre id="assistOut" class="hidden"></pre>
   <h4>Gửi 1 lệnh tool</h4>
   <input id="callTool" placeholder="Tên tool (vd: mango_status)">
   <textarea id="callArgs" rows="2" placeholder='Tham số JSON (vd: {})'></textarea>
@@ -1907,6 +2061,26 @@ async function callTool(id){
   try{ const r=await api('/api/machines/'+id+'/call',{method:'POST',body:JSON.stringify({tool,args})}); out.textContent=JSON.stringify(r.result,null,2); }
   catch(e){ out.textContent='Lỗi: '+e.message; }
   loadOverview();
+}
+async function assistCall(id, tool, args){
+  const out=document.getElementById('assistOut'); out.classList.remove('hidden');
+  try{ const r=await api('/api/machines/'+id+'/call',{method:'POST',body:JSON.stringify({tool,args})}); out.textContent=JSON.stringify(r.result,null,2).slice(0,8000); }
+  catch(e){ out.textContent='Lỗi: '+e.message; }
+}
+async function assistStream(id){
+  const out=document.getElementById('assistOut'); out.classList.remove('hidden');
+  try{
+    const r=await api('/api/machines/'+id+'/call',{method:'POST',body:JSON.stringify({tool:'screen_stream_start',args:{max_width:960}})});
+    const txt=((r.result||{}).content||[]).map(c=>c.text||'').join('');
+    let sid=''; try{ sid=JSON.parse(txt).stream_id||''; }catch(e){}
+    const p=await api('/api/machines/'+id+'/call',{method:'POST',body:JSON.stringify({tool:'screen_stream_poll',args:{stream_id:sid}})});
+    out.textContent=('stream '+sid+'\n'+JSON.stringify(p.result,null,2)).slice(0,8000);
+  }catch(e){ out.textContent='Lỗi: '+e.message; }
+}
+async function loadLatency(id){
+  const out=document.getElementById('assistOut'); out.classList.remove('hidden');
+  try{ const d=await api('/api/latency?machine_id='+encodeURIComponent(id)+'&limit=20'); out.textContent=JSON.stringify(d,null,2).slice(0,8000); }
+  catch(e){ out.textContent='Lỗi: '+e.message; }
 }
 let TOKENS=[], OAUTH_CLIENTS=[];
 const TOOL_GROUPS=['read','control','files','admin'];
@@ -2096,6 +2270,38 @@ async function restoreRegistry(){
     msg.textContent='Đã khôi phục '+t.restored_count+' máy. File sao lưu: '+t.backup_file+'.';
     loadOverview();
   }catch(e){ msg.style.color='#fca5a5'; msg.textContent='Lỗi: '+e.message; }
+}
+async function loadSnapshots(){
+  const el=document.getElementById('snapList'); if(!el) return;
+  try{
+    const d=await api('/api/snapshots');
+    if(!(d.snapshots||[]).length){ el.innerHTML='<p class="muted">Chưa có snapshot nào. Thư mục: '+esc(d.snapshots_dir)+'</p>'; return; }
+    el.innerHTML='<table><tr><th>Snapshot</th><th>Tạo lúc</th><th>Bản Server</th><th>File / dung lượng</th><th>Máy / token</th><th>Trạng thái</th><th></th></tr>'+
+    d.snapshots.map(s=>{ const c=s.counts||{}; return `<tr><td><code>${esc(s.id)}</code><br><span class="muted">${esc(s.name||'')}</span></td><td>${esc(s.created_at||'')}</td><td>${esc(s.server_version||'')}</td><td>${s.file_count||0} file<br>${fmtSize(s.total_bytes)}</td><td>${c.machines??'—'} máy (${c.machines_approved??'—'} duyệt)<br>${c.agent_tokens??'—'} token, ${c.oauth_clients??'—'} OAuth</td><td>${s.valid?'<span class="badge approved">hợp lệ</span>':'<span class="badge revoked">lỗi</span><br><span class="muted">'+esc(s.error||'')+'</span>'}</td><td><button onclick="window.location='/api/snapshots/${encodeURIComponent(s.id)}/export'">Export</button> <button class="danger" onclick="restoreSnapshot('${esc(s.id)}')">Restore</button> <button onclick="deleteSnapshot('${esc(s.id)}')">Xóa</button></td></tr>`; }).join('')+'</table><p class="muted">Thư mục: '+esc(d.snapshots_dir)+'</p>';
+  }catch(e){ el.innerHTML='<p class="muted">Lỗi tải snapshot: '+esc(e.message)+'</p>'; }
+}
+async function createSnapshot(){
+  const msg=document.getElementById('snapMsg');
+  const name=document.getElementById('snapName').value.trim();
+  msg.textContent='Đang tạo snapshot (copy code + dữ liệu + gói/file cài đặt)…';
+  try{ const r=await api('/api/snapshots',{method:'POST',body:JSON.stringify({name})});
+    msg.style.color='#22c55e'; msg.textContent='Đã tạo snapshot '+r.snapshot.id+' ('+r.snapshot.file_count+' file, '+fmtSize(r.snapshot.total_bytes)+').'; loadSnapshots();
+  }catch(e){ msg.style.color='#fca5a5'; msg.textContent='Lỗi: '+e.message; }
+}
+async function restoreSnapshot(id){
+  const typed=prompt('Restore sẽ thay TOÀN BỘ code + dữ liệu Server bằng snapshot này (tự tạo snapshot dự phòng trước, Server dừng rồi chạy lại). Gõ đúng id để xác nhận:\n'+id);
+  if(typed!==id){ if(typed!==null) alert('Id không khớp, đã hủy restore.'); return; }
+  const msg=document.getElementById('snapMsg');
+  try{ const r=await api('/api/snapshots/'+encodeURIComponent(id)+'/restore',{method:'POST',body:JSON.stringify({confirm:true,confirm_id:id})});
+    msg.style.color='#22c55e'; msg.textContent='Đang restore '+r.restoring+' (snapshot dự phòng: '+r.pre_snapshot+'). Server sẽ dừng rồi chạy lại; chờ ~30 giây rồi tải lại trang.';
+    setTimeout(()=>location.reload(), 30000);
+  }catch(e){ msg.style.color='#fca5a5'; msg.textContent='Restore bị từ chối: '+e.message; }
+}
+async function deleteSnapshot(id){
+  const typed=prompt('Xóa vĩnh viễn snapshot này? Gõ đúng id để xác nhận:\n'+id);
+  if(typed!==id){ if(typed!==null) alert('Id không khớp, đã hủy xóa.'); return; }
+  try{ await api('/api/snapshots/'+encodeURIComponent(id)+'/delete',{method:'POST',body:JSON.stringify({confirm_id:id})}); loadSnapshots(); }
+  catch(e){ alert('Lỗi: '+e.message); }
 }
 async function restartServer(){
   if(!confirm('Khởi động lại Server ngay? Các máy sẽ tự nối lại sau ~15 giây.')) return;

@@ -63,7 +63,7 @@ TOOLS = [
     },
     {
         "name": "machine_call",
-        "description": "Goi 1 tool MangoMCP tren 1 may (chuyen tiep qua WebSocket, cho toi da 60s). Chi goi duoc tool thuoc nhom ma token co va may da duyet.",
+        "description": "Goi 1 tool tren 1 may (WebSocket, toi da 60s). Tool Assist 2.3.0: assist_status/mode_set/stop/confirm, background_action (UIA/AX/AT-SPI khong di con tro), guide_marker (chi chi), dry_run_action, screen_stream_start/poll/stop (frame-diff, che o mat khau), instant_command, command_batch, latency_metrics. args._latency {observation_ms,inference_ms} tuy chon.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -119,11 +119,13 @@ class Router:
     """Điều phối tools/call. Tách riêng khỏi HTTP để test unit được mà
     không cần chạy server thật."""
 
-    def __init__(self, registry, hub, audit_log, packages=None):
+    def __init__(self, registry, hub, audit_log, packages=None,
+                 latency=None):
         self.registry = registry
         self.hub = hub
         self.audit = audit_log
         self.packages = packages  # PackageStore (1.1) hoặc None
+        self.latency = latency  # LatencyStore (1.4.0) hoặc None
         # Giới hạn gọi tool theo token (1.2.2).
         self._call_limiter = RateLimiter(MAX_CALLS_PER_MINUTE,
                                          CALL_RATE_WINDOW_SECONDS)
@@ -213,15 +215,33 @@ class Router:
                                   error_code="MACHINE_OFFLINE")
                 return _tool_error("MACHINE_OFFLINE", f"May {machine_id} khong online")
             # 5. Chuyển tiếp qua WebSocket, chờ tối đa 60s.
+            # 1.4.0 latency: transport/total do Server đo; agent có thể
+            # báo observation/inference qua args._latency.
+            _lat_in = args.get("_latency") if isinstance(args, dict) else None
+            _t0 = time.time()
             try:
                 result = await self.hub.call(machine_id, tool, args)
             except CallError as exc:
+                _ms = round((time.time() - _t0) * 1000, 2)
+                if self.latency is not None:
+                    self.latency.record(machine_id, tool,
+                                        {**(_lat_in or {}),
+                                         "transport_ms": _ms,
+                                         "total_ms": _ms},
+                                        ok=False, actor=token_name)
                 self.audit.append("mcp.machine_call", actor=f"agent:{token_name}",
                                   machine_id=machine_id, tool=tool, ok=False,
-                                  error_code=exc.code)
+                                  error_code=exc.code, latency_ms=_ms)
                 return _tool_error(exc.code, exc.message)
+            _ms = round((time.time() - _t0) * 1000, 2)
+            if self.latency is not None:
+                self.latency.record(machine_id, tool,
+                                    {**(_lat_in or {}),
+                                     "transport_ms": _ms, "total_ms": _ms},
+                                    ok=True, actor=token_name)
             self.audit.append("mcp.machine_call", actor=f"agent:{token_name}",
-                              machine_id=machine_id, tool=tool, ok=True)
+                              machine_id=machine_id, tool=tool, ok=True,
+                              latency_ms=_ms)
             if isinstance(result, dict) and "content" in result:
                 return result
             return _text_result(result if isinstance(result, dict) else {"result": result})

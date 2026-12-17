@@ -17,7 +17,7 @@ Phan quyen 2 lop (giong Windows):
 """
 import threading
 
-from mangoengine import core, server_tools
+from mangoengine import assist, core, server_tools
 
 
 def build_dispatch_table():
@@ -37,8 +37,11 @@ def build_dispatch_table():
         fn = getattr(core, name, None) or getattr(server_tools, name, None)
         if callable(fn):
             table[name] = fn
+    table.update(assist.ASSIST_TOOLS)
     for name in sorted(core.CONTROL_TOOLS):
-        fn = getattr(core, name, None) or getattr(server_tools, name, None)
+        fn = (getattr(core, name, None)
+              or getattr(server_tools, name, None)
+              or assist.ASSIST_TOOLS.get(name))
         if fn is None:
             missing.append(name)
     if missing:
@@ -85,6 +88,19 @@ class DirectEngine:
                                     "message": "DirectEngine: khong co tool '%s'" % name},
                                    ensure_ascii=False)}]}
         args = dict(args or {})
+        _lat = args.pop("_latency", None)
+        if name in ("background_action", "instant_command",
+                    "command_batch") and _lat:
+            args["_latency"] = _lat
+        import time as _time
+        _t0 = _time.time()
+        try:
+            assist.enforce_legacy(name)
+        except MangoError as exc:
+            return {"isError": True, "content": [{
+                "type": "text",
+                "text": json.dumps(exc.to_dict(), ensure_ascii=False)}]}
+        self._last_dispatch_ms = (_time.time() - _t0) * 1000
         try:
             if name in core.CONTROL_TOOLS:
                 with self._control_lock:
@@ -100,6 +116,12 @@ class DirectEngine:
                 "type": "text",
                 "text": json.dumps({"error": "TOOL_ERROR", "message": str(exc)},
                                    ensure_ascii=False)}]}
+        try:
+            assist.record_latency(name, {**(_lat or {}),
+                "dispatch_ms": getattr(self, "_last_dispatch_ms", 0),
+                "app_ms": (_time.time() - _t0) * 1000})
+        except Exception:
+            pass
         return {"content": [{
             "type": "text",
             "text": json.dumps(result, ensure_ascii=False, default=str)}]}

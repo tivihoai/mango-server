@@ -1,4 +1,4 @@
-﻿# Go bo Mango Client 2.1 khoi may Windows.
+# Go bo Mango Client 2.1 khoi may Windows.
 # Chay bang quyen Admin (tu xin neu chua co). Lam 4 viec:
 #  1. Dung + xoa Scheduled Task MangoClient (SYSTEM, chay luc khoi dong).
 #  2. Force-quit process Python dang chay run_client.py / gui_agent.py
