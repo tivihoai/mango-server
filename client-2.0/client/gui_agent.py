@@ -24,12 +24,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mangoengine import assist, core, desktop
+from mangoengine import assist, core, desktop, overlay
 from mangoengine.config import CURRENT_AUTH, Config as EngineConfig
 from mangoengine.errors import MangoError
 from mangoengine.ipc import AgentConnection
 
-VERSION = "2.3.0"
+VERSION = "2.3.3"
 
 
 def _log_path(config):
@@ -98,6 +98,12 @@ def main() -> int:
     except Exception:
         pass
 
+    # Overlay on-demand (2.3.3): chi bind, khong spawn/pill khi idle.
+    # Busy/notify/guide/dry-run moi ensure_running + tu thoat sau grace.
+    try:
+        log(f"overlay bind (on-demand): {overlay.bind(config)}")
+    except Exception as exc:
+        log(f"overlay bind error: {exc}")
     dispatch = build_control_dispatch()
     control_lock = threading.Lock()
     log(f"GUI agent {VERSION} khoi dong: user={current} session={session_id} "
@@ -152,6 +158,10 @@ def main() -> int:
     except KeyboardInterrupt:
         log("Nhan Ctrl+C, dang dung...")
         outcome = "stopped"
+    try:
+        overlay.stop()
+    except Exception:
+        pass
     log(f"GUI agent dung ({outcome}).")
     return 0
 

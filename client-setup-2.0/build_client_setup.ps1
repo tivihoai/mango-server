@@ -1,23 +1,23 @@
-# Build MangoClient-Setup-2.3.0.exe - CHAY TREN WINDOWS (PC1 hoac may build).
+﻿# Build MangoClient-Setup-2.3.3.exe - CHAY TREN WINDOWS (PC1 hoac may build).
 # Cach chay (mo PowerShell tai thu muc client-setup-2.0, quyen thuong la du):
 #   powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1
 #   powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -CustomHost
 #   powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -MangoMCPZip "C:\MangoMCP-Package\MangoMCP-0.14.2-win64-full.zip"
 #
 # Lam 3 viec:
-#  1. Dong goi client 2.3.0 (thu muc client-2.0/client/ + install_client.ps1 +
-#     uninstall_client.ps1) thanh MangoClient-2.3.0.zip (loai __pycache__).
+#  1. Dong goi client 2.3.3 (thu muc client-2.0/client/ + install_client.ps1 +
+#     uninstall_client.ps1) thanh MangoClient-2.3.3.zip (loai __pycache__).
 #  2. Bien dich MangoClientSetup.cs bang csc.exe (.NET Framework 4.0), nhung 2 zip
 #     lam resource (MangoMCPFull.zip + MangoClient.zip). Goi MangoMCP Full chi
 #     dung de lay thu muc python lam runtime + bin/agent-desktop.exe va
 #     app/MangoOverlay.exe (KHONG cai MangoMCP).
-#  3. Xuat MangoClient-Setup-2.3.0.exe + in SHA-256 de kiem chung.
+#  3. Xuat MangoClient-Setup-2.3.3.exe + in SHA-256 de kiem chung.
 #
 # 2.2.3: MOI ban deu co o nhap Server host/cong (ban chuan 2.2.2 khong co
 # o nhap va lang le dung host vi du nen may khong enroll duoc).
-# -CustomHost: exe MangoClient-Setup-2.3.0-CustomHost.exe (hanh vi nhu ban
+# -CustomHost: exe MangoClient-Setup-2.3.3-CustomHost.exe (hanh vi nhu ban
 # chuan, giu ten file cu). -PreconfiguredHost <host>: ban NOI BO dien san
-# host, exe MangoClient-Setup-2.3.0-Preconfigured.exe, KHONG dua len GitHub.
+# host, exe MangoClient-Setup-2.3.3-Preconfigured.exe, KHONG dua len GitHub.
 #
 # ENCODING GUARD (2.1.8, sau dieu tra INVESTIGATION-215-217.md): file
 # install_client.ps1 nhung trong exe 2.1.5/2.1.6/2.1.7 bi gap doi CR
@@ -43,7 +43,7 @@
 param(
     [string]$MangoMCPZip = "",
     [string]$OutDir = "",
-    [string]$Version = "2.3.0",
+    [string]$Version = "2.3.3",
     [switch]$CustomHost,
     [string]$PreconfiguredHost = ""
 )
@@ -94,6 +94,14 @@ function Assert-VersionMatch {
     $toolsPy = "$clientDir\mangoengine\server_tools.py"
     if ((Get-Content $toolsPy -Raw) -notmatch [regex]::Escape("VERSION = `"$Version`"")) {
         throw "VERSION_GUARD FAIL: VERSION trong mangoengine\server_tools.py khong phai $Version (control_status bao core_version/client_version tu day). Hay dong bo version roi build lai."
+    }
+    foreach ($pair in @(
+        @("$clientDir\gui_agent.py", 'VERSION = "' + $Version + '"'),
+        @("$clientDir\mangoengine\gui.py", 'EXPECTED_GUI_AGENT_VERSION = "' + $Version + '"'),
+        @("$clientDir\mangoengine\assist.py", 'ASSIST_VERSION = "' + $Version + '"'))) {
+        if ((Get-Content $pair[0] -Raw) -notmatch [regex]::Escape($pair[1])) {
+            throw "VERSION_GUARD FAIL: $($pair[0]) khong chua '$($pair[1])'. Dong bo version GUI agent/Assist roi build lai."
+        }
     }
     $csText = Get-Content "$setupDir\MangoClientSetup.cs" -Raw
     if ($csText -notmatch [regex]::Escape("Mango Client $Version")) {
@@ -189,34 +197,18 @@ if (-not (Test-Path "$stage\mangoengine\session.py")) { throw "Dong goi client t
 if (-not (Test-Path "$stage\mangoengine\gui.py")) { throw "Dong goi client that bai: thieu mangoengine\gui.py trong $stage" }
 if (-not (Test-Path "$stage\mangoengine\ipc.py")) { throw "Dong goi client that bai: thieu mangoengine\ipc.py trong $stage" }
 if (-not (Test-Path "$stage\uninstall_client.ps1")) { throw "Dong goi client that bai: thieu uninstall_client.ps1 trong $stage" }
-if (-not (Test-Path "$stage\mangoengine\assist.py")) { throw "Dong goi client that bai: thieu mangoengine\assist.py (Assist 2.3.0) trong $stage" }
-# 2.3.0: MangoOverlay marker (guide/dry-run). Neu co source overlay tren
-# may build (cay MangoMCP noi bo) thi bien dich ban moi vao stage\bin;
-# khong co thi giu overlay cu tu goi Full (marker state bi bo qua).
+if (-not (Test-Path "$stage\mangoengine\assist.py")) { throw "Dong goi client that bai: thieu mangoengine\assist.py (Assist 2.3.3) trong $stage" }
+# 2.3.3: MangoOverlay ON-DEMAND (khong pill/process khi idle, tu thoat
+# sau grace). BAT BUOC bien dich tu source moi; thieu source thi FAIL
+# LOUDLY, khong dong goi overlay cu thuong tru tu goi Full.
 $overlayCs = "C:\Users\admin\Desktop\MangoMCP-new\engine\overlay\MangoOverlay.cs"
-if (Test-Path $overlayCs) {
-    $cscOv = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-    New-Item -ItemType Directory -Force -Path "$stage\bin" | Out-Null
-    & $cscOv /nologo /target:winexe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /out:"$stage\bin\MangoOverlay.exe" $overlayCs
-    if ($LASTEXITCODE -ne 0) { throw "Bien dich MangoOverlay.exe (marker 2.3.0) that bai." }
-    Write-Host "MangoOverlay marker 2.3.0: da bien dich vao goi client (bin\MangoOverlay.exe)."
-} else {
-    Write-Host "CANH BAO: khong thay source MangoOverlay.cs - goi client dung overlay cu tu goi Full (guide marker co the khong ve duoc)."
-}
-if (-not (Test-Path "$stage\mangoengine\assist.py")) { throw "Dong goi client that bai: thieu mangoengine\assist.py (Assist 2.3.0) trong $stage" }
-# 2.3.0: MangoOverlay marker (guide/dry-run). Neu co source overlay tren
-# may build (cay MangoMCP noi bo) thi bien dich ban moi vao stage\bin;
-# khong co thi giu overlay cu tu goi Full (marker state bi bo qua).
-$overlayCs = "C:\Users\admin\Desktop\MangoMCP-new\engine\overlay\MangoOverlay.cs"
-if (Test-Path $overlayCs) {
-    $cscOv = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-    New-Item -ItemType Directory -Force -Path "$stage\bin" | Out-Null
-    & $cscOv /nologo /target:winexe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /out:"$stage\bin\MangoOverlay.exe" $overlayCs
-    if ($LASTEXITCODE -ne 0) { throw "Bien dich MangoOverlay.exe (marker 2.3.0) that bai." }
-    Write-Host "MangoOverlay marker 2.3.0: da bien dich vao goi client (bin\MangoOverlay.exe)."
-} else {
-    Write-Host "CANH BAO: khong thay source MangoOverlay.cs - goi client dung overlay cu tu goi Full (guide marker co the khong ve duoc)."
-}
+if (-not (Test-Path $overlayCs)) { throw "Khong thay source MangoOverlay.cs ($overlayCs) - dung build, khong phat hanh client voi overlay cu." }
+$cscOv = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+New-Item -ItemType Directory -Force -Path "$stage\bin" | Out-Null
+& $cscOv /nologo /target:winexe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /out:"$stage\bin\MangoOverlay.exe" $overlayCs
+if ($LASTEXITCODE -ne 0) { throw "Bien dich MangoOverlay.exe (on-demand 2.3.3) that bai." }
+if (-not (Test-Path "$stage\bin\MangoOverlay.exe")) { throw "Bien dich MangoOverlay.exe xong nhung khong thay file trong stage\bin." }
+Write-Host "MangoOverlay on-demand 2.3.3: da bien dich vao goi client (bin\MangoOverlay.exe)."
 # Guard lai file trong stage (chong file bi ghi lai sai encoding o buoc
 # copy/stage nhu hoi quy 2.1.5): phai giong byte-exact file nguon.
 Test-PsScriptEncoding "$stage\install_client.ps1"

@@ -3,6 +3,23 @@
 All notable changes to Mango Server and Mango Client are documented here.
 Versions follow the pair `Server x.y.z + Client a.b.c`.
 
+## Windows Client 2.3.3 — 2026-12-17 — Overlay on-demand (không thường trú)
+
+- **MangoOverlay.exe không còn thường trú:** không pill/tray/process
+  khi máy idle. Chỉ spawn khi busy thủ công, notify hoặc marker
+  guide/dry-run; hết trạng thái + grace 3 giây thì tự thoát. Tool
+  thường (core/background/instant/stream) không cần overlay.
+- **GUI agent lệch version tự khởi động lại:** agent cũ sống sót qua
+  upgrade (reconnect IPC mang code cũ) bị shutdown và mở lại bản mới,
+  tránh lỗi `UNKNOWN_TOOL` sau nâng cấp. Router IPC từ chối hello
+  lệch version (gửi `__shutdown` cho agent cũ reconnect muộn) để hai
+  GUI agent không tranh nhau một cổng IPC — lỗi thấy ở pilot 2.3.1
+  nội bộ cùng ngày, bản 2.3.3 thay thế các bản pilot 2.3.1/2.3.2 nội bộ cùng ngày trước khi ra fleet.
+- Updater/installer đóng MangoOverlay trước khi copy (không khóa exe);
+  build fail loudly nếu thiếu source overlay on-demand.
+- Server giữ **1.4.2**, macOS Client giữ **2.3.0**, Linux Client giữ
+  **2.3.1**, Android giữ **1.1.9**, MangoMCP engine giữ **0.15.0**.
+
 ## Server 1.4.2 + Linux Client 2.3.1 — 2026-12-17 — Platform guard nâng cấp + sửa updater Linux
 
 - **Platform guard (Server 1.4.2):** đặt target nâng cấp trống chọn

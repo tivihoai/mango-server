@@ -14,8 +14,8 @@ endpoint.
 
 - **Server:** Mango Server `1.4.2` — pure Python (Starlette / uvicorn /
   websockets / MCP).
-- **Client:** Mango Client `2.3.0` (Windows/macOS) and `2.3.1`
-  (Linux) — Windows runs as SYSTEM at startup, 113 tools in the
+- **Client:** Mango Client `2.3.3` (Windows), `2.3.1` (Linux) and `2.3.0`
+  (macOS) — Windows runs as SYSTEM at startup, 113 tools in the
   engine (full scope by default since Server 1.4.0), self-updates
   from the server.
 
@@ -176,8 +176,8 @@ Windows machines as clients. Full steps: [`INSTALL.md`](INSTALL.md).
    `http://127.0.0.1:8443`). Do not expose the bare port to the internet
    without authentication in front of it.
 3. **Install Mango Client on each Windows machine** — run
-   `MangoClient-Setup-2.3.0.exe` (standard) or
-   `MangoClient-Setup-2.3.0-CustomHost.exe` (you enter the server
+   `MangoClient-Setup-2.3.3.exe` (standard) or
+   `MangoClient-Setup-2.3.3-CustomHost.exe` (you enter the server
    host and port at install time; both prompt for the host — an
    empty or example host stops the install with a clear error). Enter the Windows account
    and password the client should use for screen/keyboard work, then
@@ -220,7 +220,7 @@ mango-server/
 │   ├── init_server.py         Manual first-time setup helper
 │   └── start_server.bat       Windows start script
 ├── client-2.0/
-│   └── client/                Mango Client 2.3.0 (Windows) (Python)
+│   └── client/                Mango Client 2.3.3 (Windows) (Python)
 │       ├── mangoclient/       config, agent link, updater
 │       ├── mangoengine/       the 101 tools (core, desktop, lock, ...)
 │       ├── gui_agent.py       GUI agent (user session)
@@ -266,8 +266,8 @@ that is not in this repo; see `BUILD.md` for where it comes from.
 
 Prebuilt installers are **not** committed to this repo. They are
 published as **GitHub Release assets** (`MangoServer-Setup-1.4.2.exe`,
-`MangoServer-1.4.2.zip`, `MangoClient-Setup-2.3.0.exe`,
-`MangoClient-Setup-2.3.0-CustomHost.exe`, `MangoClient-2.3.0.zip`,
+`MangoServer-1.4.2.zip`, `MangoClient-Setup-2.3.3.exe`,
+`MangoClient-Setup-2.3.3-CustomHost.exe`, `MangoClient-2.3.3.zip`,
 `MangoClient-2.3.0-macOS.zip`, `MangoClient-2.3.1-linux.zip`).
 
 ## Security

@@ -255,13 +255,13 @@ class TestVersion21(unittest.TestCase):
         """control_status 2.1 bao ban 2.2.1."""
         info, is_err = _call(self.eng, "control_status", {})
         self.assertFalse(is_err, info)
-        self.assertEqual(info.get("core_version"), "2.3.0")
-        self.assertEqual(info.get("client_version"), "2.3.0")
+        self.assertEqual(info.get("core_version"), "2.3.3")
+        self.assertEqual(info.get("client_version"), "2.3.3")
 
     def test_client_version_is_210(self):
         """VERSION cua client la 2.2.1."""
         pkg, _cfg_mod = _load_mangoclient21()
-        self.assertEqual(pkg.VERSION, "2.3.0")
+        self.assertEqual(pkg.VERSION, "2.3.3")
 
     def test_dispatch_still_covers_100_server_tools(self):
         """Van du tool Server (100 — tunnel_info quay lai nhom read khi

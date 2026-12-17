@@ -86,15 +86,15 @@ On Windows, in PowerShell, from the `client-setup-2.0/` folder:
 
 ```powershell
 # Standard variant (bakes in the default server host)
-powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -Version "2.3.0"
+powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -Version "2.3.3"
 
 # Custom Host variant (the user enters the server host at install time)
-powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -Version "2.3.0" -CustomHost
+powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -Version "2.3.3" -CustomHost
 ```
 
-- Produces `MangoClient-Setup-2.3.0.exe` (standard) or
-  `MangoClient-Setup-2.3.0-CustomHost.exe`, plus the client package
-  `MangoClient-2.3.0.zip` (upload this zip to the server's package
+- Produces `MangoClient-Setup-2.3.3.exe` (standard) or
+  `MangoClient-Setup-2.3.3-CustomHost.exe`, plus the client package
+  `MangoClient-2.3.3.zip` (upload this zip to the server's package
   store on the dashboard to enable remote upgrades).
 - Build guards (the build **fails loudly** instead of shipping a bad
   exe):
