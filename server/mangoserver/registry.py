@@ -276,10 +276,13 @@ class Registry:
 
     def set_upgrade_status(self, machine_id: str, status: str) -> bool:
         """Cập nhật trạng thái nâng cấp client báo về: "" | "downloading" |
-        "applying" | "done" | "failed" | "restarting". Trạng thái lạ bị
-        bỏ qua (trả False). Trả False nếu không tìm thấy máy."""
+        "applying" | "done" | "failed" | "restarting" | "cancelled"
+        (1.4.2: admin hủy target / platform guard chặn target cũ —
+        trước đây "cancelled" bị từ chối nên status kẹt ở "applying"
+        dù target đã xóa). Trạng thái lạ bị bỏ qua (trả False).
+        Trả False nếu không tìm thấy máy."""
         if status not in ("", "downloading", "applying", "done", "failed",
-                          "restarting"):
+                          "restarting", "cancelled"):
             return False
         rec = self._machines().get(machine_id)
         if not rec:

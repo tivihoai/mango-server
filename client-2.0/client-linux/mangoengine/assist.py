@@ -1,4 +1,4 @@
-"""Mango Assist 2.3.0 — background / guide / dry-run / frame-diff stream /
+"""Mango Assist 2.3.1 — background / guide / dry-run / frame-diff stream /
 instant command / batch / safety gate / latency (khong voice).
 
 Y tuong lay cam hung tu cac tro ly desktop hien dai (chi lay khai niem,
@@ -37,7 +37,7 @@ import unicodedata
 
 from .errors import MangoError, invalid_args
 
-ASSIST_VERSION = "2.3.0"
+ASSIST_VERSION = "2.3.1"
 MODES = ("drive", "background", "guide", "dry_run")
 ACTIONS = ("click", "toggle", "type", "set_value", "scroll", "press",
            "open", "focus", "wait", "select")

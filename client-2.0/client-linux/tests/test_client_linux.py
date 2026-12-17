@@ -13,6 +13,7 @@ Chay (can websockets + cryptography trong venv rieng):
 """
 import getpass
 import json
+import pathlib
 import os
 import shutil
 import stat
@@ -59,14 +60,14 @@ class TestVersionConsistency(unittest.TestCase):
     def test_all_versions_are_2_2_3(self):
         from mangoclient import VERSION as client_version
         from mangoengine import core, server_tools
-        self.assertEqual(client_version, "2.3.0")
-        self.assertEqual(core.VERSION, "2.3.0")
-        self.assertEqual(server_tools.VERSION, "2.3.0")
+        self.assertEqual(client_version, "2.3.1")
+        self.assertEqual(core.VERSION, "2.3.1")
+        self.assertEqual(server_tools.VERSION, "2.3.1")
 
     def test_config_reports_running_version(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = _make_config(d)
-            self.assertEqual(cfg.client_version, "2.3.0")
+            self.assertEqual(cfg.client_version, "2.3.1")
 
 
 class TestLinuxConfig(unittest.TestCase):
@@ -247,6 +248,20 @@ class TestUpdater(unittest.TestCase):
             "", True, 1234)
         self.assertIn("shutdown -r +1", content)
 
+    def test_updater_escapes_systemd_cgroup(self):
+        # 2.3.1: updater phai chay qua systemd-run --user, neu khong
+        # systemd giet no cung cgroup khi client thoat code 0.
+        import mangoclient.updater as upd
+        src = pathlib.Path(upd.__file__).read_text(encoding="utf-8")
+        self.assertIn("systemd-run", src)
+        self.assertIn("--collect", src)
+        _name, content = upd.render_update_script(
+            "/tmp/staging", "/home/x/.local/share/MangoClient",
+            "", False, 1234)
+        self.assertIn("updater.log", content)
+        self.assertIn("backup-pre-upgrade", content)
+        self.assertIn("systemctl --user stop", content)
+
     def test_default_restart_cmd_points_at_run_client(self):
         from mangoclient.updater import default_restart_cmd
         cmd = default_restart_cmd("/home/x/.local/share/MangoClient",
@@ -269,7 +284,7 @@ class TestDirectEngine(unittest.TestCase):
             self.assertTrue(local.initialize())
             result = local.call_tool("mango_status", {})
             text = result["content"][0]["text"]
-            self.assertEqual(json.loads(text)["version"], "2.3.0")
+            self.assertEqual(json.loads(text)["version"], "2.3.1")
 
     def test_windows_only_tools_return_platform_unsupported(self):
         with tempfile.TemporaryDirectory() as d:
@@ -346,7 +361,7 @@ class TestShellScripts(unittest.TestCase):
 
     def test_install_mentions_new_version(self):
         text = (CLIENT_LINUX_DIR / "install.sh").read_text(encoding="utf-8")
-        self.assertIn("2.3.0", text)
+        self.assertIn("2.3.1", text)
         self.assertIn("mango-client.service", text)
 
     def test_service_file_valid_sections(self):
@@ -418,7 +433,7 @@ class TestRunClientHelp(unittest.TestCase):
             capture_output=True, text=True, timeout=30,
             cwd=str(CLIENT_LINUX_DIR))
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("2.3.0", proc.stdout)
+        self.assertIn("2.3.1", proc.stdout)
 
 
 

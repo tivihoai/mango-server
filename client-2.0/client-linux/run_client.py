@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Chay Mango Client Linux 2.3.0: 1 chuong trinh duy nhat, engine goi
+"""Chay Mango Client Linux 2.3.1: 1 chuong trinh duy nhat, engine goi
 truc tiep trong process — khong con MangoMCP Core/Agent rieng, khong
 con goi HTTP qua localhost, khong con MANGO_LOCAL_BEARER.
 
@@ -14,7 +14,7 @@ Su dung (tren may Linux, Python 3.10+):
   # Chi khi noi Server cu con bat ma dang ky moi can truyen ma:
   python3 run_client.py --enroll-token <ma-dang-ky>
 
-Enroll 2.3.0: khong can ma dang ky. May chua enroll thi client tu
+Enroll 2.3.1: khong can ma dang ky. May chua enroll thi client tu
 enroll (POST /api/enroll khong kem ma), ghi log cho duyet va van
 chay/cho; quan tri vien duyet tren dashboard thi may moi nhan
 lenh duoc. --enroll-token / MANGO_ENROLL_TOKEN chi la tuy chon
@@ -141,7 +141,7 @@ def main() -> int:
             log("Da xoa enrollment_token cu khoi config "
                 "(may da enroll, giu nguyen identity).")
     else:
-        # 2.3.0: enroll KHONG can ma. Ma (neu co) lay theo thu tu:
+        # 2.3.1: enroll KHONG can ma. Ma (neu co) lay theo thu tu:
         # --enroll-token, bien moi truong MANGO_ENROLL_TOKEN, roi
         # field "enrollment_token" trong server-client.json
         # (installer ghi khi nguoi cai truyen ma cho Server cu).

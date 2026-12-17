@@ -318,10 +318,10 @@ class TestLinuxServerLink(unittest.IsolatedAsyncioTestCase):
 class TestVersion(unittest.TestCase):
     def test_version_is_2_2_2(self):
         from mangoclient import VERSION
-        self.assertEqual(VERSION, "2.3.0")
+        self.assertEqual(VERSION, "2.3.1")
         with tempfile.TemporaryDirectory() as d:
             cfg = _make_config(d)
-            self.assertEqual(cfg.client_version, "2.3.0")
+            self.assertEqual(cfg.client_version, "2.3.1")
 
 
 if __name__ == "__main__":

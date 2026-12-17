@@ -23,5 +23,12 @@ Mới ở 1.4.0: snapshot/rollback toàn bộ Server; Assist (client 2.3.0):
 background UIA/AX/AT-SPI, guide/dry-run marker, frame-diff stream che
 ô mật khẩu, instant command, command batch, safety gate xác nhận 2
 bước, latency metrics + dashboard/API. Không voice.
+
+Mới ở 1.4.2: platform guard nâng cấp — target trống chọn gói mới
+nhất đúng nền tảng máy, gói sai nền tảng bị từ chối
+(PLATFORM_MISMATCH), máy integrated stack engine 0.15.x (PC1/PCA)
+không nhận gói client zip qua dashboard/MCP (INTEGRATED_STACK),
+heartbeat ack tự hủy target cũ sai nền tảng, hủy target ghi đúng
+trạng thái cancelled.
 """
-VERSION = "1.4.0"
+VERSION = "1.4.2"

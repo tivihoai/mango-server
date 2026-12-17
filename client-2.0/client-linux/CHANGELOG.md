@@ -1,3 +1,8 @@
+## 2.3.1 — 2026-12-17: fix Linux upgrade crash loop
+
+- Updater chạy qua `systemd-run --user` để thoát khỏi cgroup của `mango-client.service` (trước đây client thoát code 0, systemd giết updater con trong cùng cgroup trước khi copy/restart, máy offline tới reboot rồi lặp lại).
+- Script updater ghi log, backup bản cũ, rollback nếu service không lên, unit thêm `KillMode=process`.
+
 # CHANGELOG — Mango Client Linux
 
 

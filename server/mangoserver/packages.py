@@ -23,6 +23,7 @@ nội dung gói an toàn — admin vẫn phải kiểm tra zip trước khi uplo
 import base64
 import hashlib
 import os
+import re
 from pathlib import Path
 
 
@@ -102,20 +103,26 @@ class PackageSigner:
         return h.hexdigest()
 
 
+def _version_parts(version):
+    """Các thành phần số của phiên bản: "2.3.1-linux" -> [2, 3, 1]
+    (1.4.1: phần "1-linux" lấy số đầu 1, không phải 0)."""
+    out = []
+    for piece in str(version or "").strip().split("."):
+        digits = ""
+        for ch in piece.strip():
+            if ch.isdigit():
+                digits += ch
+            else:
+                break
+        out.append(int(digits) if digits else 0)
+    return out or [0]
+
+
 def compare_versions(a: str, b: str) -> int:
     """So sánh 2 chuỗi phiên bản. Trả -1 / 0 / 1 (a < b / a == b / a > b).
     Mỗi phần tách theo "." được parse thành số nguyên; phần không parse
     được coi như 0; thiếu phần coi như 0 (vd "1.1" == "1.1.0")."""
-    def _parts(version):
-        out = []
-        for piece in str(version or "").strip().split("."):
-            try:
-                out.append(int(piece))
-            except ValueError:
-                out.append(0)
-        return out or [0]
-
-    pa, pb = _parts(a), _parts(b)
+    pa, pb = _version_parts(a), _version_parts(b)
     for x, y in zip(pa, pb):
         if x != y:
             return -1 if x < y else 1
@@ -127,6 +134,202 @@ def compare_versions(a: str, b: str) -> int:
         if any(v != 0 for v in rest_b):
             return -1
     return 0
+
+
+# ----- Platform guard nâng cấp (1.4.2) -----
+# Sự cố PCA: dashboard nâng cấp với target trống gọi latest() trên MỌI
+# nền tảng; 2.3.0 / 2.3.0-macos / 2.3.0-linux bằng số nên gói chèn sau
+# (Linux) thắng và bị đẩy xuống máy Windows integrated -> crash loop.
+# Từ 1.4.2 mọi đường đặt target (dashboard, MCP, heartbeat ack) đều
+# kiểm tra nền tảng gói khớp nền tảng máy, và máy integrated stack
+# (engine 0.15.x, PC1/PCA) không nhận gói client zip qua đường này.
+
+PLATFORMS = ("windows", "macos", "linux", "android", "engine")
+
+_PLATFORM_ALIASES = {
+    "windows": "windows", "win": "windows", "win32": "windows",
+    "win64": "windows", "microsoft windows": "windows",
+    "macos": "macos", "mac": "macos", "darwin": "macos",
+    "osx": "macos", "os x": "macos", "mac os": "macos",
+    "linux": "linux", "ubuntu": "linux", "debian": "linux",
+    "android": "android",
+    "engine": "engine",
+}
+
+
+def normalize_platform(value):
+    """Chuẩn hóa tên nền tảng tự do -> windows/macos/linux/android/
+    engine, hoặc None nếu không nhận ra."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip().lower()
+    if text in _PLATFORM_ALIASES:
+        return _PLATFORM_ALIASES[text]
+    for alias, platform in _PLATFORM_ALIASES.items():
+        if alias in text:
+            return platform
+    return None
+
+
+def _explicit_platform(text: str):
+    """Nền tảng ghi rõ trong chuỗi (version/tên file), None nếu không
+    có dấu hiệu nào. Thứ tự quan trọng: engine/android trước desktop."""
+    t = str(text or "").lower()
+    if not t:
+        return None
+    # Gói deploy engine (MangoMCP 0.14/0.15, vd "0.15.0-pca3",
+    # "0.15.0-admin1", tên file chứa "engine") không phải gói client.
+    if ("engine" in t
+            or re.search(r"0\.(?:14|15)\.\d+[-_]", t)
+            or re.search(r"[-_]admin\d*\b", t)
+            or ("mangomcp" in t and "client" not in t)):
+        return "engine"
+    if ".apk" in t or "android" in t:
+        return "android"
+    if "linux" in t:
+        return "linux"
+    if ("macos" in t or "darwin" in t or "osx" in t
+            or re.search(r"[-_]mac(?:[-_.]|$)", t)):
+        return "macos"
+    if ("windows" in t or t.endswith((".exe", ".msi"))
+            or re.search(r"[-_]win(?:32|64)?(?:[-_.]|$)", t)):
+        return "windows"
+    return None
+
+
+def package_platform(version=None, filename=None) -> str:
+    """Nền tảng của 1 gói nâng cấp, suy từ version và/hoặc tên file.
+
+    Nhận cả bản ghi gói (dict có version/filename) ở tham số đầu.
+    "-linux" -> linux, "-macos"/"macos" -> macos, ".apk"/"android" ->
+    android, gói deploy engine ("0.15.0-pca3", "admin1", "engine") ->
+    engine, semver trơn ("2.3.0") -> windows (quy ước kho gói từ đầu:
+    bản Windows không mang hậu tố). Không có thông tin -> "unknown"."""
+    if isinstance(version, dict):
+        filename = filename or version.get("filename")
+        version = version.get("version")
+    explicit = _explicit_platform(f"{version or ''} {filename or ''}")
+    if explicit:
+        return explicit
+    if re.search(r"\d", f"{version or ''} {filename or ''}"):
+        return "windows"
+    return "unknown"
+
+
+# Tool chỉ bản Windows mới có (đối chiếu DEFAULT_ALLOWED_TOOLS của
+# client / client-mac / client-linux: tập tool lồng nhau
+# linux < macos < windows, mac hơn linux ở desktop_*/registry_*).
+_WINDOWS_ONLY_TOOLS = {
+    "powershell", "auto_logon_enable", "auto_logon_disable",
+    "user_add", "user_remove", "user_set_default", "switch_user",
+    "click_label", "multi_click", "click_control", "get_control_text",
+    "set_control_text", "set_busy_overlay", "tunnel_info",
+}
+
+
+def _engine_version(rec) -> str:
+    """Bản engine (MangoMCP local) máy báo qua heartbeat: field
+    `version` của registry (client_version là bản client 2.x)."""
+    if not isinstance(rec, dict):
+        return ""
+    for field in ("engine_version", "mcp_version", "mango_version",
+                  "version"):
+        value = str(rec.get(field) or "").strip()
+        if value:
+            return value
+    stats = rec.get("stats")
+    if isinstance(stats, dict):
+        return str(stats.get("version") or "").strip()
+    return ""
+
+
+def is_integrated_stack(rec) -> bool:
+    """Máy integrated stack (PC1/PCA): engine 0.15.x chạy tích hợp
+    cùng client. Đẩy gói client zip xuống các máy này qua dashboard/
+    MCP từng gây crash loop (PCA) nên bị chặn hẳn; chỉ hủy target
+    (cancel) được phép. Nâng cấp các máy này đi đường deploy riêng."""
+    return bool(re.match(r"0\.15(?:\.|$)", _engine_version(rec)))
+
+
+def machine_platform(rec) -> str:
+    """Nền tảng của 1 máy từ bản ghi registry.
+
+    Ưu tiên field tường minh (platform/os/operating_system..., kể cả
+    trong stats), rồi hậu tố client_version, rồi suy từ reported_tools
+    + tên máy: tool android -> android; tool chỉ-Windows (powershell
+    ...) hoặc engine 0.14/0.15 -> windows; tên .local/MacBook hoặc có
+    desktop_click+registry_get (mac có, linux không) -> macos; có
+    tool mà thiếu cả desktop_click lẫn registry_get -> linux.
+    Không có dấu hiệu nào -> "windows" (mặc định đội máy + quy ước
+    semver trơn = Windows; máy mac/linux thật luôn có dấu hiệu trên,
+    và mặc định này chỉ cho phép gói Windows nên không lặp lại sự cố
+    đẩy gói Linux xuống máy chưa rõ nền tảng)."""
+    if not isinstance(rec, dict):
+        return "windows"
+    for field in ("platform", "os", "operating_system", "os_name",
+                  "system"):
+        platform = normalize_platform(rec.get(field))
+        if platform:
+            return platform
+    stats = rec.get("stats")
+    if isinstance(stats, dict):
+        for field in ("platform", "os", "operating_system", "os_name",
+                      "system"):
+            platform = normalize_platform(stats.get(field))
+            if platform:
+                return platform
+    # Hậu tố nền tảng trong bản client máy đang chạy, nếu có
+    # (vd "2.3.0-linux"); semver trơn không phải bằng chứng.
+    explicit = _explicit_platform(str(rec.get("client_version") or ""))
+    if explicit and explicit != "engine":
+        return explicit
+    tools = {str(t) for t in (rec.get("reported_tools") or [])}
+    name = str(rec.get("name") or "").lower()
+    if any("android" in t for t in tools) or "android" in name:
+        return "android"
+    # Ten may la bang chung manh hon reported_tools: may mac/linux
+    # duyet Full co the bao lai toan bo scope 113 tool (ke ca
+    # powershell) du khong chay duoc tool do.
+    if (name.endswith(".local") or "macbook" in name or "imac" in name
+            or "mac-mini" in name or "macmini" in name):
+        return "macos"
+    if tools & _WINDOWS_ONLY_TOOLS:
+        return "windows"
+    if re.match(r"0\.(?:14|15)(?:\.|$)", _engine_version(rec)):
+        return "windows"
+    if "desktop_click" in tools and "registry_get" in tools:
+        return "macos"
+    if tools and "desktop_click" not in tools \
+            and "registry_get" not in tools:
+        return "linux"
+    return "windows"
+
+
+def upgrade_block_reason(rec, pkg_or_version, filename=None):
+    """Lý do chặn 1 gói nâng cấp cho 1 máy, hoặc None nếu được phép.
+
+    Trả (error_code, message): INTEGRATED_STACK cho máy engine
+    0.15.x (mọi gói client zip), PLATFORM_MISMATCH khi nền tảng gói
+    khác nền tảng máy (kể cả gói engine/android đẩy xuống desktop)."""
+    if isinstance(pkg_or_version, dict):
+        version = str(pkg_or_version.get("version") or "")
+        pkg_platform = package_platform(pkg_or_version)
+    else:
+        version = str(pkg_or_version or "")
+        pkg_platform = package_platform(version, filename)
+    if is_integrated_stack(rec):
+        return ("INTEGRATED_STACK",
+                f"May dung integrated stack (engine "
+                f"{_engine_version(rec)}, PC1/PCA): khong nang cap "
+                f"client zip qua dashboard/MCP, dung quy trinh deploy "
+                f"rieng. Chi huy target (cancel) duoc phep.")
+    platform = machine_platform(rec)
+    if pkg_platform != platform:
+        return ("PLATFORM_MISMATCH",
+                f"Goi {version or '(khong ro)'} la ban {pkg_platform}, "
+                f"may la {platform}: tu choi dat target de tranh "
+                f"crash loop nang cap sai nen tang.")
+    return None
 
 
 class PackageStore:
@@ -141,10 +344,11 @@ class PackageStore:
         return self.store.data.setdefault("packages", {})
 
     def list(self):
-        """Danh sách gói, xếp theo phiên bản tăng dần."""
+        """Danh sách gói, xếp theo phiên bản tăng dần (phần số, hậu tố
+        nền tảng không làm mất số patch: 2.3.1-linux > 2.3.0)."""
         records = list(self._pkgs().values())
-        records.sort(key=lambda r: [int(p) if p.isdigit() else 0
-                                    for p in str(r.get("version", "")).split(".")])
+        records.sort(key=lambda r: (_version_parts(r.get("version", "")),
+                                    str(r.get("version", ""))))
         return records
 
     def get(self, version: str):
@@ -185,14 +389,34 @@ class PackageStore:
             return None
         return self.packages_dir / str(rec.get("filename", ""))
 
-    def latest(self):
-        """Gói có phiên bản cao nhất, hoặc None nếu kho trống."""
+    def latest(self, platform: str = None):
+        """Gói có phiên bản cao nhất, hoặc None nếu kho trống.
+
+        Có `platform` thì chỉ xét gói đúng nền tảng đó (1.4.2: đường
+        nâng cấp luôn truyền nền tảng máy; không truyền chỉ còn dùng
+        cho hiển thị/thống kê, KHÔNG dùng để đặt target — latest()
+        không lọc từng chọn gói Linux cho máy Windows khi các bản
+        bằng số nhau)."""
+        if platform:
+            return self.latest_for_platform(platform)
         records = self.list()
         return records[-1] if records else None
 
-    def latest_newer_than(self, version: str):
+    def latest_for_platform(self, platform: str):
+        """Gói mới nhất (số phiên bản cao nhất) đúng `platform`, hoặc
+        None nếu kho không có gói nào của nền tảng đó. Gói engine/
+        android không bao giờ lọt vào lựa chọn cho desktop vì lọc
+        khớp nền tảng tuyệt đối."""
+        platform = normalize_platform(platform) or platform
+        records = [r for r in self.list()
+                   if package_platform(r) == platform]
+        return records[-1] if records else None
+
+    def latest_newer_than(self, version: str, platform: str = None):
         """Gói mới nhất mà phiên bản của nó lớn hơn `version`
-        (dùng để báo client có bản nâng cấp). None nếu không có."""
+        (dùng để báo client có bản nâng cấp). None nếu không có.
+        Có `platform` thì chỉ xét gói đúng nền tảng đó."""
         newer = [r for r in self.list()
-                 if compare_versions(str(r.get("version", "")), version) > 0]
+                 if compare_versions(str(r.get("version", "")), version) > 0
+                 and (not platform or package_platform(r) == platform)]
         return newer[-1] if newer else None

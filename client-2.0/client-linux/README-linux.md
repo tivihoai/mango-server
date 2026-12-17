@@ -138,7 +138,7 @@ tail -20 ~/.local/share/MangoClient/logs/client.log
 #    Phải thấy "Da noi Server." (và "Enroll xong" nếu vừa enroll).
 systemctl --user status mango-client.service
 
-# 2. Dashboard: máy hiện online, đúng tên, đúng bản 2.2.3.
+# 2. Dashboard: máy hiện online, đúng tên, đúng bản 2.3.1.
 
 # 3. Thử vài tool từ dashboard / Server (sau khi duyệt, scope Full
 #    mặc định 72 tool từ Server 1.4.0 (59 cũ + 13 Assist)):
