@@ -8,7 +8,7 @@ function Fetch-Verified($Item, $Name) {
     $dest = Join-Path $OutDir $Name
     Invoke-WebRequest -Uri $Item.url -OutFile $dest
     $hash = (Get-FileHash $dest -Algorithm SHA256).Hash.ToLower()
-    if ($hash -ne $Item.sha256) { throw "SHA256 mismatch for $Name: $hash" }
+    if ($hash -ne $Item.sha256) { throw "SHA256 mismatch for ${Name}: $hash" }
     return $dest
 }
 $pythonZip = Fetch-Verified $manifest.python "python-embed.zip"
