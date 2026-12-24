@@ -108,7 +108,9 @@ class TestAutoBackup(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         backup_dir = os.path.join(tmp, "backup")
         os.makedirs(backup_dir)
-        now = time.time()
+        # Align to half-past the hour so relative offsets cannot cross an
+        # hour boundary depending on when CI happens to run.
+        now = int(time.time() // 3600) * 3600 + 1800
 
         def _stamp(ts):
             return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(ts))
