@@ -26,7 +26,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python tests/run_tests.py 2>&1 | tee root-tests.log
+          python tests/run_tests.py 2>&1 | tee root-tests.log || { grep -E "^(FAIL|ERROR):" root-tests.log | while IFS= read -r line; do echo "::error::$line"; done; tail -30 root-tests.log; exit 1; }
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
