@@ -20,19 +20,20 @@ Expand-Archive $pythonZip -DestinationPath "$stage\python" -Force
 # Enable site-packages in embeddable Python, then install pinned deps.
 $pth = Get-ChildItem "$stage\python\python*._pth" | Select-Object -First 1
 (Get-Content $pth.FullName) -replace '^#import site$', 'import site' | Set-Content $pth.FullName -Encoding ASCII
-& "$stage\python\python.exe" -m ensurepip --upgrade
-& "$stage\python\python.exe" -m pip install --no-cache-dir -r (Join-Path $root "requirements-lock.txt")
+$sitePackages = Join-Path $stage "python\Lib\site-packages"
+New-Item -ItemType Directory -Force -Path $sitePackages | Out-Null
+python -m pip install --disable-pip-version-check --no-cache-dir --target $sitePackages -r (Join-Path $root "requirements-lock.txt")
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 tar -xzf $agentTar -C "$stage\bin"
 $agent = Get-ChildItem "$stage\bin" -Recurse -Filter "agent-desktop.exe" | Select-Object -First 1
 if (-not $agent) { throw "agent-desktop.exe not found in pinned archive" }
-Copy-Item $agent.FullName "$stage\bin\agent-desktop.exe" -Force
+if ($agent.FullName -ne "$stage\bin\agent-desktop.exe") { Copy-Item $agent.FullName "$stage\bin\agent-desktop.exe" -Force }
 $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 & $csc /nologo /target:winexe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /out:"$stage\app\MangoOverlay.exe" (Join-Path $root "client-2.0\client\overlay\MangoOverlay.cs")
 if ($LASTEXITCODE -ne 0) { throw "MangoOverlay build failed" }
 $zip = Join-Path $OutDir "MangoRuntime-win64.zip"
 Remove-Item $zip -Force -ErrorAction SilentlyContinue
-Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
+tar -a -cf $zip -C $stage .
 $sbom = [ordered]@{ spdxVersion = "SPDX-2.3"; dataLicense = "CC0-1.0"; SPDXID = "SPDXRef-DOCUMENT"; name = "MangoRuntime-win64"; documentNamespace = "https://example.com/spdx/mangoruntime"; creationInfo = [ordered]@{ created = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"); creators = @("Tool: fetch_runtime.ps1") }; packages = @(
     [ordered]@{ name = "Python"; versionInfo = $manifest.python.version; downloadLocation = $manifest.python.url; licenseConcluded = $manifest.python.license; checksums = @([ordered]@{ algorithm = "SHA256"; checksumValue = $manifest.python.sha256 }) },
     [ordered]@{ name = "agent-desktop"; versionInfo = $manifest.agent_desktop.version; downloadLocation = $manifest.agent_desktop.url; licenseConcluded = $manifest.agent_desktop.license; checksums = @([ordered]@{ algorithm = "SHA256"; checksumValue = $manifest.agent_desktop.sha256 }) },
