@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import tempfile
+import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "client-2.0", "client"))
@@ -173,6 +174,7 @@ class TestConfigSetUserPassword(unittest.TestCase):
 
 
 class TestSessionModule(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux-only session behaviour")
     def test_no_console_session_on_linux(self):
         """Tren Linux: khong co console session, khong phai session 0."""
         from mangoengine import session
@@ -180,6 +182,7 @@ class TestSessionModule(unittest.TestCase):
         self.assertIsNone(session.current_session_id())
         self.assertFalse(session.is_system_session())
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux-only session behaviour")
     def test_launch_agent_unsupported_on_linux(self):
         """launch_agent tren Linux bao PLATFORM_UNSUPPORTED."""
         from mangoengine import session
@@ -187,6 +190,7 @@ class TestSessionModule(unittest.TestCase):
             session.launch_agent(1, "echo hi")
         self.assertEqual(ctx.exception.code, "PLATFORM_UNSUPPORTED")
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux-only session behaviour")
     def test_launch_as_user_unsupported_on_linux(self):
         """launch_as_user tren Linux bao PLATFORM_UNSUPPORTED."""
         from mangoengine import session
@@ -237,6 +241,7 @@ class TestGuiRouter(unittest.TestCase):
         r2 = gui.get_gui_router(self.cfg)
         self.assertIs(r1, r2)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux-only session behaviour")
     def test_ensure_agent_no_session_no_user(self):
         """Khong session, khong user luu -> NO_SESSION (khong treo)."""
         from mangoengine import gui

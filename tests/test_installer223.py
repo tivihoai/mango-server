@@ -40,7 +40,7 @@ class Installer223(unittest.TestCase):
         self.assertLess(PS.index("$clientVersion ="), PS.index("6b. Siet ACL"))
 
     def test_version_strings(self):
-        version = re.search(r'VERSION = "([0-9.]+)"', (ROOT / "client-2.0/client/mangoclient/__init__.py").read_text()).group(1)
+        version = re.search(r'VERSION = "([0-9.]+)"', (ROOT / "client-2.0/client/mangoclient/__init__.py").read_text(encoding="utf-8")).group(1)
         self.assertIn(f"Mango Client {version}", CS)
         self.assertIn(f'$clientVersion = "{version}"', PS)
         self.assertNotIn("Copy code Client 2.1.1", PS)

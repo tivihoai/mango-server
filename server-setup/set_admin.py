@@ -18,6 +18,7 @@ does not show in process command lines). Behaviour:
 """
 import argparse
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -68,7 +69,24 @@ def main() -> int:
     rec, token = auth.create_agent_token("Admin (toan quyen)", ["*"],
                                          ["read", "control", "files", "admin"])
     if args.token_out:
-        Path(args.token_out).write_text(token, encoding="utf-8")
+        # Create/truncate with owner-only permissions before writing the
+        # raw token; on Windows also remove inherited ACL entries.
+        fd = os.open(args.token_out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, token.encode("utf-8"))
+        finally:
+            os.close(fd)
+        try:
+            os.chmod(args.token_out, 0o600)
+        except OSError:
+            pass
+        if os.name == "nt":
+            subprocess.run(
+                ["icacls", args.token_out, "/inheritance:r",
+                 "/grant:r", f"{os.environ.get('USERNAME', 'Administrators')}:F",
+                 "SYSTEM:F", "Administrators:F"],
+                check=False, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL)
         print(f"AGENT_TOKEN: created id={rec['id']}, raw token written to token-out file (show once, then delete).")
     else:
         print("AGENT_TOKEN: created but no --token-out given, token NOT shown (create one from the dashboard).")

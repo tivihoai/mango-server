@@ -59,7 +59,7 @@ Versions follow the pair `Server x.y.z + Client a.b.c`.
   dashboard, MCP `machine_upgrade` và tầng heartbeat (target cũ sai
   nền tảng tự bị hủy + ghi audit, không gửi lệnh xuống máy).
 - **Integrated stack bị chặn:** máy chạy engine tích hợp 0.15.x
-  (PC1/PCA) không nhận gói client zip qua dashboard/MCP
+  ([internal machine]/[internal machine]) không nhận gói client zip qua dashboard/MCP
   (`INTEGRATED_STACK`) — nâng cấp các máy này bằng quy trình riêng,
   không qua gói client; hủy target vẫn luôn được phép. Dashboard
   hiện cảnh báo integrated stack trong chi tiết máy.
@@ -68,7 +68,7 @@ Versions follow the pair `Server x.y.z + Client a.b.c`.
   code 0, systemd giết updater con trong cùng cgroup trước khi
   copy/restart — máy offline tới reboot rồi lặp lại); unit thêm
   `KillMode=process`; script updater ghi log, backup bản cũ,
-  rollback nếu service không lên. Đã verify live: mikssh2 online
+  rollback nếu service không lên. Đã verify live: [internal machine] online
   2.3.1 (72 tool) sau nâng cấp.
 - Windows/macOS Client giữ **2.3.0**, Android giữ **1.1.9**,
   MangoMCP engine giữ **0.15.0** (sản phẩm riêng).
@@ -146,14 +146,14 @@ Versions follow the pair `Server x.y.z + Client a.b.c`.
   enroll. Nguyên nhân: bước siết ACL chạy `icacls ... /grant:r
   "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" /T` làm các **file
   con** (vd `C:\MangoClient\python\pythonw.exe`) có DACL rỗng, dù thư
-  mục gốc đúng. Đã tái hiện đúng lỗi trên PC1.
+  mục gốc đúng. Đã tái hiện đúng lỗi trên [internal machine].
 - **Sửa gốc:** bước siết ACL chỉ siết thư mục gốc (không `/T`), rồi
   reset các mục con (`icacls "C:\MangoClient\*" /reset /T /C`) để thừa
   kế lại từ gốc, và kiểm chứng ACL file mẫu (`python\pythonw.exe`,
   không có thì `run_client.py`) phải chứa SYSTEM; không chứa thì cảnh
   báo rõ kèm lệnh sửa tay. Không reset chính thư mục gốc vì lệnh đó
   reset cả gốc về thừa kế từ thư mục cha, gỡ luôn siết ACL gốc (đã
-  kiểm chứng trên PC1).
+  kiểm chứng trên [internal machine]).
 - **Không còn báo xong giả:** bước 7 kiểm tra `LastTaskResult`; nếu
   `2147942405` hoặc không có `client.log` thì tổng kết báo **cài chưa
   hoàn tất** kèm lỗi + lệnh sửa tay + chạy lại Task, và exit 1 để GUI
@@ -265,7 +265,7 @@ thực cùng chạy song song trên `/mcp`.
 
 ### Server 1.3.0 — merge live 1.2.3 + sửa persistence (2026-12-05)
 
-Máy live đã tìm thấy (máy `MCPServer`, qua kết nối MCP trực tiếp
+Máy live đã tìm thấy (máy `[internal machine]`, qua kết nối MCP trực tiếp
 `https://mcpserver.example.com/mcp`) và code live 1.2.3 đã sync về
 `mangoserver-123-live/`. Phát hiện quan trọng: **live 1.2.3 không có
 đợt hardening 01-12** (mật khẩu SHA-256 tối thiểu 4 ký tự, không CSRF,
@@ -307,7 +307,7 @@ tính năng live sang, giữ nguyên hardening + OAuth.
 - **Lưu ý:** live `server.log` có `POST /api/machine/rotate-secret
   404` vì live thiếu endpoint này mà repo 1.2.2 đã có — sau merge code
   đã có endpoint, hết 404 sau khi deploy.
-- **Chưa deploy:** bản merge xong, đã sync lên PC1 (GithubMango),
+- **Chưa deploy:** bản merge xong, đã sync lên [internal machine] ([internal machine]),
   chưa build installer, chưa deploy lên máy live (cần quyết định riêng).
 - **Installer source 1.3.0 (2026-12-14):** cập nhật source trong
   `server-setup/` từ 1.2.2 lên 1.3.0 (install/uninstall script, GUI

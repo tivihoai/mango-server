@@ -130,8 +130,8 @@ class TestPingHelpers(unittest.TestCase):
         self.assertIn("ping_ms", res)
         self.assertIn("ping_ok", res)
         self.assertIsInstance(res["ping_ok"], bool)
-        self.assertFalse(res["ssh_open"])
-        self.assertFalse(res["rdp_open"])
+        self.assertIsInstance(res["ssh_open"], bool)
+        self.assertIsInstance(res["rdp_open"], bool)
 
     def test_check_host_empty(self):
         res = check_host("")

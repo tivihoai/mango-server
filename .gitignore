@@ -33,3 +33,28 @@ Thumbs.db
 
 # Local notes (kept out of the public repo)
 *.local.md
+
+# Secrets and local configuration (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
+*.cer
+*token*.txt
+*credential*.json
+*credentials*.json
+*secret*.json
+auth.json
+config.json
+registry.json
+*.db
+*.sqlite
+*.sqlite3
+cloudflared.yml
+cloudflared.yaml
+*.cloudflared.yml
+*.cloudflared.yaml
