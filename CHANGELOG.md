@@ -251,7 +251,7 @@ thực cùng chạy song song trên `/mcp`.
   `invalid_target`); rate limit `/oauth/token` 10 lần sai / 5 phút / IP,
   đăng ký động 10 lần / giờ / IP, tối đa 100 client động; audit log
   không ghi secret/token nguyên văn; URL công khai của server đổi được
-  trên dashboard (mặc định `https://mango.example.com`).
+  trên dashboard (mặc định `https://your-server.example.com`).
 - **Tương thích:** bearer agent token cũ chạy y như trước (không đổi);
   test mới `tests/test_oauth.py` — 19 test pass (metadata, DCR, flow
   authorize code + PKCE, scope, refresh xoay, hết hạn, thu hồi, client
@@ -266,7 +266,7 @@ thực cùng chạy song song trên `/mcp`.
 ### Server 1.3.0 — merge live 1.2.3 + sửa persistence (2026-12-05)
 
 Máy live đã tìm thấy (máy `MCPServer`, qua kết nối MCP trực tiếp
-`https://mango.example.com/mcp`) và code live 1.2.3 đã sync về
+`https://mcpserver.example.com/mcp`) và code live 1.2.3 đã sync về
 `mangoserver-123-live/`. Phát hiện quan trọng: **live 1.2.3 không có
 đợt hardening 01-12** (mật khẩu SHA-256 tối thiểu 4 ký tự, không CSRF,
 không ký gói Ed25519, `init_server.py` ghi cứng mật khẩu "[redacted weak legacy password]") nên

@@ -155,7 +155,7 @@ def build_app(data_dir, version: str = VERSION,
         # Mac dinh giu nguyen ban live; cai moi tren Linux dat
         # MANGO_PUBLIC_BASE_URL (oauth.json da co thi khong bi ghi de).
         "settings": {"public_base_url": os.environ.get(
-            "MANGO_PUBLIC_BASE_URL", "https://mango.example.com")},
+            "MANGO_PUBLIC_BASE_URL", "https://your-server.example.com")},
         "clients": [], "codes": [], "access_tokens": [], "refresh_tokens": [],
     })
     oauth = OAuthStore(oauth_store_raw)

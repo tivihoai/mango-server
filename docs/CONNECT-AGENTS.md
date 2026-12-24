@@ -17,7 +17,7 @@ Máy chủ ví dụ trong tài liệu này: `https://your-server.example.com`
 | `MCP-Protocol-Version` | `2025-06-18` |
 | Xác thực | Header `Authorization: Bearer <agent-token>` (token tạo trong dashboard, tab **Token Agent**) — hoặc Bearer **OAuth access token** (từ 1.3.0, cho Gemini / MCP client chuẩn, xem mục 8) |
 | Server | `Mango Server`, version `1.3.0` |
-| Tool | 4 tool: `machine_list`, `machine_status`, `machine_call`, `machine_restart` (từ 1.2.2 `machine_upgrade` KHÔNG còn trên MCP — chỉ đẩy nâng cấp được từ dashboard, có xác nhận tay của admin) |
+| Tool | 5 tool: `machine_list`, `machine_status`, `machine_call`, `machine_restart`, `machine_upgrade` (`machine_upgrade` chỉ cho token nhóm admin; hỗ trợ target/cancel và platform guard từ 1.4.2) |
 
 ## 1. Lấy token Agent
 
@@ -101,7 +101,7 @@ Trả về:
 {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
 ```
 
-Trả về 4 tool (mục 4). Sau đó gọi tool bằng `tools/call`.
+Trả về 5 tool (mục 4). Sau đó gọi tool bằng `tools/call`.
 
 ### 3.4 `ping` (giữ nối — một số MCP client tự gửi)
 
@@ -111,7 +111,7 @@ Trả về 4 tool (mục 4). Sau đó gọi tool bằng `tools/call`.
 
 Trả về `{"result": {}}`. Method lạ khác → lỗi JSON-RPC `-32601 Method not found`.
 
-## 4. Danh sách tool (4 tool, bản 1.3.0)
+## 4. Danh sách tool (5 tool, bản 1.4.3)
 
 Kết quả mỗi tool trả về dạng MCP `tools/call` chuẩn:
 `{"content": [{"type": "text", "text": "<JSON>"}], "isError": false}`.
@@ -161,7 +161,7 @@ Lỗi cũng trả cùng dạng nhưng `isError: true` và JSON có
 - **Chỉ token có nhóm `admin` mới gọi được.** Máy tự khởi động lại sau số
   giây đã cho, **không hỏi người ngồi trước máy** — chỉ dùng khi thật sự cần.
 
-### `machine_upgrade` — ĐÃ GỠ khỏi MCP từ 1.2.2
+### `machine_upgrade` — nâng cấp/hủy target (nhóm admin)
 
 Đẩy nâng cấp client giờ CHỈ làm được từ dashboard (cần admin xác nhận tay)
 — token MCP gọi `machine_upgrade` sẽ nhận lỗi `UPGRADE_REQUIRES_DASHBOARD`.
@@ -177,7 +177,7 @@ máy, máy tự tải gói, kiểm tra SHA-256 + chữ ký rồi tự áp dụng
 | `read` | Chỉ đọc: `mango_status`, `system_info`, `screenshot`, `list_directory`, `read_text_file`, `list_windows`, `desktop_snapshot`, ... (34 tool mặc định của client) |
 | `control` | Điều khiển: `mouse_click`, `keyboard_type`, `run_command`, `powershell`, `launch_application`, `desktop_click`, `desktop_type`, ... |
 | `files` | Ghi file: `write_text_file`, `copy_file`, `move_file`, `delete_file` |
-| `admin` | Quản trị máy: `control_login`, `switch_user`, `auto_logon_enable`, `registry_set`, ... + mọi tool lạ chưa có trong bảng + `machine_restart` (từ 1.2.2 `machine_upgrade` không còn trên MCP) |
+| `admin` | Quản trị máy: `control_login`, `switch_user`, `auto_logon_enable`, `registry_set`, ... + mọi tool lạ chưa có trong bảng + `machine_restart` (`machine_upgrade` cũng thuộc nhóm admin) |
 
 Lời khuyên: token cho AI ngoài chỉ nên có nhóm `read` (cộng `control` nếu
 thật sự cần điều khiển). Nhóm `admin` chỉ cấp cho token của Quản trị viên / Mango.
@@ -207,7 +207,7 @@ Thêm vào file cấu hình Claude Desktop (`claude_desktop_config.json`):
 ```
 
 Khởi động lại Claude Desktop. Vào phần MCP / tool của Claude, phải thấy
-4 tool `machine_*` của `mango-server`.
+5 tool `machine_*` của `mango-server`.
 
 ### 5.2 ChatGPT (MCP connector)
 
@@ -240,7 +240,7 @@ hướng dẫn hiện tại của Gemini CLI):
 ```
 
 Khởi động lại Gemini CLI, kiểm tra bằng lệnh `/mcp` (hoặc lệnh liệt kê MCP
-server của phiên bản đang dùng) — phải thấy `mango-server` với 4 tool.
+server của phiên bản đang dùng) — phải thấy `mango-server` với 5 tool.
 
 ### 5.4 Ghi chú tương thích (nói thật)
 
@@ -307,7 +307,7 @@ lại kiểm tra Server trước khi dùng.
 | `MACHINE_NOT_APPROVED` | Máy chưa được Quản trị viên duyệt trên dashboard — duyệt rồi gọi lại. |
 | `MACHINE_OFFLINE` | Máy không nối Server lúc này (client chết / mất mạng). Kiểm tra `client.log` trên máy con. |
 | `TOOL_GROUP_DENIED` | Token thiếu nhóm tool đó, hoặc máy con chặn tool đó trong `server_allowed_tools`. |
-| `UNKNOWN_TOOL` | Gọi tên tool MCP không có (chỉ có 4 tool ở mục 4). |
+| `UNKNOWN_TOOL` | Gọi tên tool MCP không có (chỉ có 5 tool ở mục 4). |
 
 ## 8. OAuth 2.0 — Gemini / Claude / MCP client chuẩn (từ 1.3.0)
 

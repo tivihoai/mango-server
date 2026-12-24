@@ -53,7 +53,7 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 from . import toolgroups
 from .security import hash_password, new_token, sha256, verify_password
 
-DEFAULT_PUBLIC_BASE_URL = "https://mango.example.com"
+DEFAULT_PUBLIC_BASE_URL = "https://your-server.example.com"
 ACCESS_TOKEN_TTL_SECONDS = 3600          # access token hết hạn sau 1 giờ
 REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 3600  # refresh token hết hạn sau 30 ngày
 AUTH_CODE_TTL_SECONDS = 600              # authorization code hết hạn sau 10 phút

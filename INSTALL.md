@@ -100,17 +100,15 @@ Restart/snapshot-restore needs, are in
 
 ## 2. Install Mango Client on each Windows machine
 
-There are two installer variants. Both install the same client
-(`2.3.3`); they differ only in how the server address is set.
-
-| Variant | File | Server address |
-|---|---|---|
-| Standard | `MangoClient-Setup-2.3.3.exe` | Baked in at build time (the operator's own server). Zero input: just install. |
-| Custom Host | `MangoClient-Setup-2.3.3-CustomHost.exe` | You enter the server host and port at install time. Use this for any server other than the one the standard build was made for. |
+The public Windows installer is `MangoClient-Setup-2.3.3.exe`. It
+always asks for the server host and port and rejects an empty/example
+host. Historical `-CustomHost` assets behave the same and are only a
+compatibility alias. A private Preconfigured build may pre-fill an
+operator host; it is never published in this repo or GitHub Releases.
 
 1. Copy the installer to the machine and double-click it. Approve the
    administrator prompt.
-2. (Custom Host only) Enter the **Server host** (a hostname or IP, no
+2. Enter the **Server host** (a hostname or IP, no
    `https://`, no `:port`) and the **Port** (default `8443`). The host
    field is empty by default — leaving it empty stops the install with
    a clear error instead of silently using a wrong server.
@@ -124,15 +122,16 @@ There are two installer variants. Both install the same client
 5. On the dashboard the machine appears as **pending**. Click
    **Approve**. From then on it is controllable.
 
-> The client installer embeds a Python 3.12 runtime (from the MangoMCP
-> Full package) into `C:\MangoClient\python\`, so the machine does not
-> need Python installed. It also installs `agent-desktop.exe` (the GUI
-> agent) and `MangoOverlay.exe` into `C:\MangoClient\bin\`.
+> The client installer embeds a pinned Python 3.12 runtime into
+> `C:\MangoClient\python\`, so the machine does not need Python
+> installed. It also installs the pinned Apache-2.0
+> `agent-desktop.exe` and `MangoOverlay.exe` built from source in this
+> repo into `C:\MangoClient\bin\`.
 
 ### Verify a client
 
 - On the dashboard the machine shows **online** with client version
-  113 tools enabled by default (full scope; 101 tools in the engine).
+  113 reported tools enabled by default (Full scope; Restricted is 70).
 - The client log is at `C:\MangoClient\client.log`; the install log is
   at `%TEMP%\MangoClient-install.log` (`C:\Windows\Temp\` for SYSTEM
   installs).
@@ -173,9 +172,9 @@ for 5 minutes. Full protocol details:
 | Symptom | What to check |
 |---|---|
 | Machine stays **pending** | Approve it on the dashboard (tab **Machines**). A machine is not controllable until approved. |
-| Machine **offline** | On the machine: is the `MangoClient` Scheduled Task running? Is the server reachable from that machine (`https://<server>:8443/health`)? Did the server host change? Reinstall the client with the correct host (Custom Host variant). |
+| Machine **offline** | On the machine: is the `MangoClient` Scheduled Task running? Is the server reachable from that machine (`https://<server>:8443/health`)? Did the server host change? Reinstall the client with the correct host. |
 | Dashboard login says the password is wrong | Reinstall the server with the new admin password (the installer replaces it; machines and tokens are kept). |
-| Client install fails with "Server host not specified" | You used the Custom Host installer and left the host empty. Enter the server host and install again. |
+| Client install fails with "Server host not specified" | You left the host empty. Enter the server host and install again. |
 | Dashboard shows no CPU/RAM/GPU for a machine | The machine is running an old client. Upgrade it from the dashboard (upload the client package, set the target version) or reinstall it. |
 | AI gets `401` from `/mcp` | Wrong or missing Bearer token, or the token has no `read` group. Create a fresh token on the dashboard and use it exactly as shown. |
 | AI gets `429` from `/mcp` | Too many failed auth attempts from that IP. Wait 5 minutes and check the token. |

@@ -37,12 +37,12 @@ class Installer223(unittest.TestCase):
         self.assertNotIn("Select-String", step8)
         self.assertNotIn("mangoclient\\__init__.py", step8)
         # version captured from source package before ACL step
-        self.assertLess(PS.index("$clientVersion = \"2.3.0\""), PS.index("6b. Siet ACL"))
+        self.assertLess(PS.index("$clientVersion ="), PS.index("6b. Siet ACL"))
 
     def test_version_strings(self):
-        self.assertIn('VERSION = "2.3.0"', (ROOT / "client-2.0/client/mangoclient/__init__.py").read_text())
-        self.assertIn("Mango Client 2.3.0", CS)
-        self.assertIn("$clientVersion = \"2.3.0\"", PS)
+        version = re.search(r'VERSION = "([0-9.]+)"', (ROOT / "client-2.0/client/mangoclient/__init__.py").read_text()).group(1)
+        self.assertIn(f"Mango Client {version}", CS)
+        self.assertIn(f'$clientVersion = "{version}"', PS)
         self.assertNotIn("Copy code Client 2.1.1", PS)
         self.assertIn("Copy code Client $clientVersion", PS)
 

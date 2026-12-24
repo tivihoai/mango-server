@@ -1705,7 +1705,7 @@ code{background:#1e293b;padding:1px 5px;border-radius:4px;font-size:12px}
     <pre id="oauthEndpoints">Đang tải...</pre>
     <h3>URL công khai của server</h3>
     <p class="muted">Dùng cho metadata OAuth và kiểm tra audience của token. Mặc định là URL Cloudflare Tunnel của server này.</p>
-    <input id="oauthBaseUrl" placeholder="https://mango.example.com">
+    <input id="oauthBaseUrl" placeholder="https://your-server.example.com">
     <button class="primary" onclick="saveOAuthBaseUrl()">Lưu URL công khai</button>
     <h3>Tạo OAuth client mới</h3>
     <input id="oauthName" placeholder="Tên client (vd: Gemini, Claude)">

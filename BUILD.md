@@ -11,25 +11,35 @@ installers, see [`INSTALL.md`](INSTALL.md).
 | Python 3.12 | Running the server from source, running the tests. |
 | Windows 10 or later, PowerShell 5.1 | Building the `Setup.exe` installers (Windows only). |
 | .NET Framework 4.0+ (`csc.exe`) | Compiling the installer GUIs. Present on Windows 10 at `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`. |
-| **MangoMCP Full package** (`MangoMCP-*-win64-full.zip`, ~37 MB) | Building the installers. It supplies the Python 3.12 runtime plus `agent-desktop.exe` and `MangoOverlay.exe` that the installers embed. See below. |
+| Internet access (first runtime fetch) | Downloading the pinned Python embeddable runtime and `agent-desktop` release. Hashes are verified before use. |
 
-### The MangoMCP Full package (external prerequisite)
+### Runtime bundle (reproducible, no private package)
 
-The client and server installers embed a Python runtime so the target
-machine needs nothing pre-installed. That runtime (plus the GUI agent
-`agent-desktop.exe` and `MangoOverlay.exe`) comes from the **MangoMCP
-Full package**, a separate component that is **not in this repo** and is
-**not committed** (it is ~37 MB of binaries).
+The Windows installers embed a Python runtime so target machines need
+nothing pre-installed. Build it from public, pinned components:
 
-- The build scripts look for it in `C:\MangoMCP-Package\` (any
-  `MangoMCP-*-win64-full.zip`), or take an explicit path:
-  `-MangoMCPZip "C:\MangoMCP-Package\MangoMCP-0.14.2-win64-full.zip"`.
-- If you do not have it, you can still **run the server from source**
-  and **run the tests** (below) — only the `Setup.exe` builds need it.
-- Making the Full package (or an equivalent runtime bundle) publicly
-  available is an open item for this project; see
-  [`FILES-TO-UPLOAD.md`](FILES-TO-UPLOAD.md) (prep note, not part of
-  the repo) or the issue tracker.
+```powershell
+powershell -ExecutionPolicy Bypass -File .	oolsetch_runtime.ps1
+```
+
+This downloads Python 3.12.7 embeddable amd64 from python.org and
+`agent-desktop` v1.2.0 (Apache-2.0, Vercel Labs) from its GitHub
+release, verifies the SHA-256 values in
+`tools/external-components.json`, installs the pinned server/client
+Python dependencies into the runtime, compiles
+`client-2.0/client/overlay/MangoOverlay.cs`, and writes
+`build/runtime/MangoRuntime-win64.zip` plus an SPDX JSON SBOM and
+`SHA256SUMS.txt`. Pass that zip to either installer build with
+`-RuntimeZip`. The legacy `-MangoMCPZip` parameter remains accepted
+for old private builds, but is not required.
+
+Boundary: the private MangoMCP engine/Admin application and private
+Preconfigured installers are deliberately not in this repo and are not
+needed to build Mango Server/Client. `agent-desktop` remains a
+third-party binary, so source audit covers its pinned release,
+license, URL and hash, not its internal Rust source; build it from
+its upstream repo if you require that level of audit. See
+`docs/EXTERNAL-COMPONENTS.md`.
 
 ## Run the server from source
 
@@ -43,9 +53,7 @@ python server/run_server.py start --data-dir ./data --host 127.0.0.1 --port 8443
 - Dashboard: `http://127.0.0.1:8443/dashboard`.
 - Health: `http://127.0.0.1:8443/health`.
 - The server is pure Python (Starlette / uvicorn / websockets / MCP).
-  Windows is the tested platform; Linux should work in principle
-  (the monitor's ping helper already has a Linux branch) but has not
-  been tested live.
+  Windows and Linux/systemd are tested in production.
 
 ## Run the tests
 
@@ -54,15 +62,12 @@ python tests/run_tests.py            # all tests
 python tests/run_tests.py -k auth    # only tests whose name contains "auth"
 ```
 
-The suite in this repo has **166 tests** (server + client 2.x) and must
-pass with no failures before a pull request is submitted. It needs no
-Windows machine and no real server — everything is local and mocked,
-except where a test file says otherwise.
-
-> The 1.x client (`client/`) and its tests are not in this repo
-> (superseded by the 2.x client). The public suite is therefore 166
-> tests, not the 201 of the private tree (which still contains the 1.x
-> line).
+Do not hard-code a test count in documentation: it drifts. Run
+`python tools/check_docs.py` for the current discovered counts and
+`python tests/run_tests.py` for the root suite. CI also runs the
+macOS and Linux client suites. The suite must pass with no failures
+before a pull request is submitted; platform-specific tests may skip
+where the host cannot exercise them.
 
 ## Build the Server installer
 
@@ -85,15 +90,10 @@ powershell -ExecutionPolicy Bypass -File .\build_server_setup.ps1 -Version "1.4.
 On Windows, in PowerShell, from the `client-setup-2.0/` folder:
 
 ```powershell
-# Standard variant (bakes in the default server host)
-powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -Version "2.3.3"
-
-# Custom Host variant (the user enters the server host at install time)
-powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -Version "2.3.3" -CustomHost
+powershell -ExecutionPolicy Bypass -File .\build_client_setup.ps1 -Version "2.3.3" -RuntimeZip "..\build\runtime\MangoRuntime-win64.zip"
 ```
 
-- Produces `MangoClient-Setup-2.3.3.exe` (standard) or
-  `MangoClient-Setup-2.3.3-CustomHost.exe`, plus the client package
+- Produces the single public `MangoClient-Setup-2.3.3.exe`, plus the client package
   `MangoClient-2.3.3.zip` (upload this zip to the server's package
   store on the dashboard to enable remote upgrades).
 - Build guards (the build **fails loudly** instead of shipping a bad

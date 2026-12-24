@@ -29,7 +29,7 @@ from mangoserver.app import build_app
 from mangoserver.oauth import pkce_challenge_s256
 
 ADMIN_PASSWORD = "test-admin-password"
-MCP_URL = "https://mango.example.com/mcp"
+MCP_URL = "https://your-server.example.com/mcp"
 VERTEX_REDIRECT = "https://vertexaisearch.cloud.google.com/oauth-redirect"
 GOOGLE_REDIRECT = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-abc123"
 
@@ -161,9 +161,9 @@ class OAuthTestCase(unittest.TestCase):
             self.assertEqual(r.status_code, 200, r.text)
             body = r.json()
             expected = MCP_URL if path.endswith("/mcp") else \
-                "https://mango.example.com"
+                "https://your-server.example.com"
             self.assertEqual(body["resource"], expected)
-            self.assertIn("https://mango.example.com",
+            self.assertIn("https://your-server.example.com",
                           body["authorization_servers"])
             self.assertIn("read", body["scopes_supported"])
 
@@ -171,7 +171,7 @@ class OAuthTestCase(unittest.TestCase):
         r = self.client.get("/.well-known/oauth-authorization-server")
         self.assertEqual(r.status_code, 200, r.text)
         body = r.json()
-        self.assertEqual(body["issuer"], "https://mango.example.com")
+        self.assertEqual(body["issuer"], "https://your-server.example.com")
         self.assertTrue(body["authorization_endpoint"].endswith("/oauth/authorize"))
         self.assertTrue(body["token_endpoint"].endswith("/oauth/token"))
         self.assertTrue(body["registration_endpoint"].endswith("/oauth/register"))
@@ -517,7 +517,7 @@ class OAuthTestCase(unittest.TestCase):
         r = self.client.get("/api/oauth-settings")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["public_base_url"],
-                         "https://mango.example.com")
+                         "https://your-server.example.com")
         r = self.client.post("/api/oauth-settings",
                              json={"public_base_url": "http://nope.example.com"},
                              headers=self._headers())
@@ -681,7 +681,7 @@ class ClaudeConnectorTestCase(OAuthTestCase):
         location = self._redirect_target(r)
         q = parse_qs(urlparse(location).query)
         self.assertTrue(location.startswith(self.CLAUDE_REDIRECT), location)
-        self.assertEqual(q["iss"][0], "https://mango.example.com")
+        self.assertEqual(q["iss"][0], "https://your-server.example.com")
         r = self._exchange_code(created["client_id"], created["client_secret"],
                                 q["code"][0], verifier,
                                 redirect_uri=self.CLAUDE_REDIRECT)
@@ -719,7 +719,7 @@ class ClaudeConnectorTestCase(OAuthTestCase):
         # URL domain-only: metadata gốc resource = domain, POST / 401.
         r = self.client.get("/.well-known/oauth-protected-resource")
         self.assertEqual(r.json()["resource"],
-                         "https://mango.example.com")
+                         "https://your-server.example.com")
         r = self.client.post("/", json={"jsonrpc": "2.0", "id": 1,
                                         "method": "initialize", "params": {}})
         self.assertEqual(r.status_code, 401, r.text)

@@ -42,6 +42,7 @@
 # Tren Linux chi lam duoc code C#, script ps1, zip goi client; KHONG co exe.
 param(
     [string]$MangoMCPZip = "",
+    [string]$RuntimeZip = "",
     [string]$OutDir = "",
     [string]$Version = "2.3.3",
     [switch]$CustomHost,
@@ -172,13 +173,14 @@ Assert-VersionMatch
 if ($PreconfiguredHost) { Write-Host "Ban build: Preconfigured NOI BO (dien san host $PreconfiguredHost) - KHONG dua len GitHub." } elseif ($CustomHost) { Write-Host "Ban build: CustomHost (co o nhap Server host/cong, de trong)." } else { Write-Host "Ban build: chuan (co o nhap Server host/cong, de trong)." }
 
 # --- Tim goi MangoMCP Full (can de lay thu muc python lam runtime) ---
+if ($RuntimeZip) { $MangoMCPZip = $RuntimeZip }
 if ([string]::IsNullOrWhiteSpace($MangoMCPZip)) {
     $found = Get-ChildItem "C:\MangoMCP-Package\MangoMCP-*-win64-full.zip" -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($found) { $MangoMCPZip = $found.FullName }
 }
 if ([string]::IsNullOrWhiteSpace($MangoMCPZip) -or -not (Test-Path $MangoMCPZip)) {
-    throw "Khong tim thay goi MangoMCP Full (.zip). Build exe can goi nay de lay Python runtime cho may trang. Hay chi duong dan bang -MangoMCPZip (vi du: -MangoMCPZip 'C:\MangoMCP-Package\MangoMCP-0.14.2-win64-full.zip'), hoac dat file zip vao C:\MangoMCP-Package roi chay lai."
+    throw "Khong tim thay runtime zip. Chay tools\fetch_runtime.ps1 roi truyen -RuntimeZip build\runtime\MangoRuntime-win64.zip (legacy -MangoMCPZip van duoc chap nhan)."
 }
 Write-Host "Goi MangoMCP Full (lay python): $MangoMCPZip ($( '{0:N1} MB' -f ((Get-Item $MangoMCPZip).Length / 1MB) ))"
 
@@ -201,7 +203,7 @@ if (-not (Test-Path "$stage\mangoengine\assist.py")) { throw "Dong goi client th
 # 2.3.3: MangoOverlay ON-DEMAND (khong pill/process khi idle, tu thoat
 # sau grace). BAT BUOC bien dich tu source moi; thieu source thi FAIL
 # LOUDLY, khong dong goi overlay cu thuong tru tu goi Full.
-$overlayCs = "C:\Users\admin\Desktop\MangoMCP-new\engine\overlay\MangoOverlay.cs"
+$overlayCs = if (Test-Path "$root\client-2.0\client\overlay\MangoOverlay.cs") { "$root\client-2.0\client\overlay\MangoOverlay.cs" } else { "C:\Users\admin\Desktop\MangoMCP-new\engine\overlay\MangoOverlay.cs" }
 if (-not (Test-Path $overlayCs)) { throw "Khong thay source MangoOverlay.cs ($overlayCs) - dung build, khong phat hanh client voi overlay cu." }
 $cscOv = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 New-Item -ItemType Directory -Force -Path "$stage\bin" | Out-Null

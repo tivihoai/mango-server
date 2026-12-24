@@ -1,3 +1,5 @@
+> **Historical document.** Counts, versions and paths below describe the release named in this file, not current Mango. See `README.md`, `INSTALL.md`, `BUILD.md` and `docs/CONNECT-AGENTS.md` for current facts.
+
 # Deploy Mango Server 1.1 — hướng dẫn từng bước (làm trong live chat)
 
 Tài liệu này để **người khác làm trong live chat** — mỗi bước có lệnh cụ thể,

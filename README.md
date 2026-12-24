@@ -69,7 +69,7 @@ when the server comes back, the machine reconnects by itself.
   offline / SSH / RDP / last scan), a machine table with real CPU, RAM,
   GPU and disk figures, search and filters, auto-refresh every 10 s, and
   a "Scan now" button. Tabs: Dashboard, Reports, Machine logs,
-  Operation log, plus Agent token, OAuth (Gemini) and Config.
+  Operation log, plus Agent token, OAuth (Gemini/Claude) and Config.
 - **Background monitor** — pings every machine every 10 s and pulls full
   system stats (`system_info`) every 5 min. Machine names follow the real
   Windows computer name automatically.
@@ -96,10 +96,10 @@ when the server comes back, the machine reconnects by itself.
   bearer token and requires OAuth, so the server is now also an OAuth
   2.0 authorization server (authorization code + PKCE S256, RFC 7591
   dynamic client registration, RFC 8414 + RFC 9728 metadata). Create an
-  OAuth client on the dashboard (tab **OAuth (Gemini)**): the client ID
+  OAuth client on the dashboard (tab **OAuth (Gemini/Claude)**): the client ID
   + secret (shown once, stored as scrypt hash) go into Gemini's "add
   MCP server" form, together with MCP Server URL
-  `https://mango.example.com/mcp`, Authorization URL
+  `https://your-server.example.com/mcp`, Authorization URL
   `.../oauth/authorize` and Token URL `.../oauth/token`. Each OAuth
   client is bound to machines + tool groups exactly like an agent
   token; access tokens live 1 hour, refresh tokens rotate on use, and
@@ -143,13 +143,16 @@ when the server comes back, the machine reconnects by itself.
 - **Runs as SYSTEM at Windows startup** — a Scheduled Task starts it
   before anyone logs in. Command, PowerShell, file and admin tools work
   with no one logged in.
-- **101 tools in the engine** — command / PowerShell, files, system
-  info, processes, registry, users, screenshots, and full screen /
-  mouse / keyboard / desktop control through a GUI agent that runs in
-  the logged-in user's session (or, if nobody is logged in, through the
-  account saved at install time). 100 of them are enabled by default
-  (full scope, see "Per-machine tool scope" above);
-  `config_set_user_password` is not part of the server scope.
+- **113 reported tools on Windows** — 100 base engine tools plus 13
+  Assist tools: command / PowerShell, files, system info, processes,
+  registry, users, screenshots, and full screen / mouse / keyboard /
+  desktop control through a GUI agent that runs in the logged-in
+  user's session (or, if nobody is logged in, through the account
+  saved at install time). Full scope enables all 113; Restricted
+  enables 70. `config_set_user_password` is an additional local
+  configuration function and is not part of the server scope, which is
+  why older notes mentioning 101 engine functions are not the reported
+  Windows tool count.
 - **Self-update** — from version 2.1.1 on, the client updates itself from
   the server and restarts automatically. No prompt on the machine.
 - **Remote password update** — the account saved at install time can
@@ -176,10 +179,10 @@ Windows machines as clients. Full steps: [`INSTALL.md`](INSTALL.md).
    `http://127.0.0.1:8443`). Do not expose the bare port to the internet
    without authentication in front of it.
 3. **Install Mango Client on each Windows machine** — run
-   `MangoClient-Setup-2.3.3.exe` (standard) or
-   `MangoClient-Setup-2.3.3-CustomHost.exe` (you enter the server
-   host and port at install time; both prompt for the host — an
-   empty or example host stops the install with a clear error). Enter the Windows account
+   `MangoClient-Setup-2.3.3.exe`. It prompts for the server host and
+   port; an empty or example host stops the install with a clear
+   error. The historical `-CustomHost` asset is the same public
+   self-enter-host installer kept only as a compatibility alias. Enter the Windows account
    and password the client should use for screen/keyboard work, then
    click Install.
 4. **Approve the machine** — it appears on the dashboard as *pending*.
@@ -198,7 +201,7 @@ Windows machines as clients. Full steps: [`INSTALL.md`](INSTALL.md).
    }
    ```
 
-   The AI will see the 4 `machine_*` tools. Call `machine_list` to see
+   The AI will see the 5 `machine_*` tools. Call `machine_list` to see
    your machines and their tools.
 
 ## Repository structure
@@ -222,7 +225,7 @@ mango-server/
 ├── client-2.0/
 │   └── client/                Mango Client 2.3.3 (Windows) (Python)
 │       ├── mangoclient/       config, agent link, updater
-│       ├── mangoengine/       the 101 tools (core, desktop, lock, ...)
+│       ├── mangoengine/       Windows engine tools (core, desktop, lock, ...)
 │       ├── gui_agent.py       GUI agent (user session)
 │       └── run_client.py      Client entry point
 ├── server-setup/              Mango Server installer (C# GUI + PowerShell)
@@ -260,14 +263,16 @@ Python 3.12 (`pip install -r requirements-server.txt`, then
 `python server/run_server.py start`), and the tests run with
 `python tests/run_tests.py`. The Windows `Setup.exe`
 installers are built on Windows with PowerShell + `csc.exe` (.NET
-Framework) and need the **MangoMCP Full package** (Python 3.12 runtime
-plus `agent-desktop.exe` and `MangoOverlay.exe`) — a separate component
-that is not in this repo; see `BUILD.md` for where it comes from.
+Framework). `tools/fetch_runtime.ps1` downloads the pinned Python
+embeddable runtime and Apache-2.0 `agent-desktop` release, verifies
+SHA-256, and builds `MangoOverlay.exe` from source in this repo. The
+private MangoMCP engine/Admin package is not required and is not part
+of this repo; see `BUILD.md` and `docs/EXTERNAL-COMPONENTS.md`.
 
 Prebuilt installers are **not** committed to this repo. They are
 published as **GitHub Release assets** (`MangoServer-Setup-1.4.3.exe`,
 `MangoServer-1.4.3.zip`, `MangoClient-Setup-2.3.3.exe`,
-`MangoClient-Setup-2.3.3-CustomHost.exe`, `MangoClient-2.3.3.zip`,
+`MangoClient-2.3.3.zip`,
 `MangoClient-2.3.0-macOS.zip`, `MangoClient-2.3.1-linux.zip`,
 `MangoServer-1.4.3-linux.tar.gz`).
 

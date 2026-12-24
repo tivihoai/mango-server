@@ -19,6 +19,7 @@
 # goi server; KHONG co exe.
 param(
     [string]$MangoMCPZip = "",
+    [string]$RuntimeZip = "",
     [string]$OutDir = "",
     [string]$Version = "1.4.3"
 )
@@ -127,13 +128,14 @@ if ((Get-Content "$setupDir\MangoServerSetup.cs" -Raw) -notmatch "SILENT") { thr
 if (-not (Test-Path "$setupDir\mango.ico")) { Write-Host "CANH BAO: khong thay $setupDir\mango.ico - exe se khong co icon qua xoai." }
 
 # --- Tim goi MangoMCP Full (can de lay thu muc python lam runtime) ---
+if ($RuntimeZip) { $MangoMCPZip = $RuntimeZip }
 if ([string]::IsNullOrWhiteSpace($MangoMCPZip)) {
     $found = Get-ChildItem "C:\MangoMCP-Package\MangoMCP-*-win64-full.zip" -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($found) { $MangoMCPZip = $found.FullName }
 }
 if ([string]::IsNullOrWhiteSpace($MangoMCPZip) -or -not (Test-Path $MangoMCPZip)) {
-    throw "Khong tim thay goi MangoMCP Full (.zip). Build exe can goi nay de lay Python runtime cho may trang. Hay chi duong dan bang -MangoMCPZip (vi du: -MangoMCPZip 'C:\MangoMCP-Package\MangoMCP-0.14.2-win64-full.zip'), hoac dat file zip vao C:\MangoMCP-Package roi chay lai."
+    throw "Khong tim thay runtime zip. Chay tools\fetch_runtime.ps1 roi truyen -RuntimeZip build\runtime\MangoRuntime-win64.zip (legacy -MangoMCPZip van duoc chap nhan)."
 }
 Write-Host "Goi MangoMCP Full (lay python): $MangoMCPZip ($( '{0:N1} MB' -f ((Get-Item $MangoMCPZip).Length / 1MB) ))"
 

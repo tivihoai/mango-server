@@ -1,0 +1,59 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, for example v1.4.3"
+        required: true
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.7"
+          cache: pip
+          cache-dependency-path: requirements-lock.txt
+      - run: python -m pip install --upgrade pip==24.3.1
+      - run: python -m pip install -r requirements-lock.txt
+      - run: python tools/check_docs.py
+      - run: python tests/run_tests.py
+      - name: Fetch pinned runtime and build SBOM
+        shell: powershell
+        run: .\tools\fetch_runtime.ps1
+      - name: Build public installers (single Windows client variant)
+        shell: powershell
+        run: |
+          .\server-setup\build_server_setup.ps1 -RuntimeZip "$PWD\build\runtime\MangoRuntime-win64.zip"
+          .\client-setup-2.0\build_client_setup.ps1 -RuntimeZip "$PWD\build\runtime\MangoRuntime-win64.zip"
+          .\server-setup\linux\build_server_linux.sh
+      - name: Checksums
+        shell: powershell
+        run: |
+          Get-ChildItem server-setup\MangoServer-Setup-*.exe,server-setup\MangoServer-*.zip,client-setup-2.0\MangoClient-Setup-*.exe,client-setup-2.0\MangoClient-*.zip,build\runtime\sbom.spdx.json -ErrorAction SilentlyContinue |
+            ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } |
+            Set-Content SHA256SUMS.txt -Encoding ASCII
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            server-setup/MangoServer-Setup-*.exe
+            client-setup-2.0/MangoClient-Setup-*.exe
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          draft: true
+          generate_release_notes: true
+          files: |
+            server-setup/MangoServer-Setup-*.exe
+            server-setup/MangoServer-*.zip
+            client-setup-2.0/MangoClient-Setup-*.exe
+            client-setup-2.0/MangoClient-*.zip
+            build/runtime/sbom.spdx.json
+            SHA256SUMS.txt

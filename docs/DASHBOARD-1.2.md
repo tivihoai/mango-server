@@ -1,3 +1,5 @@
+> **Historical document.** Counts, versions and paths below describe the release named in this file, not current Mango. See `README.md`, `INSTALL.md`, `BUILD.md` and `docs/CONNECT-AGENTS.md` for current facts.
+
 # Mango Server 1.2.0 — Dashboard theo mẫu AgentPCManagement
 
 Dashboard cập nhật theo mẫu AgentPCManagement (mẫu tham khảo bên ngoài). Thay đổi Server, KHÔNG cần

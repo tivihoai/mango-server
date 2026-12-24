@@ -1,3 +1,5 @@
+> **Historical document.** Counts, versions and paths below describe the release named in this file, not current Mango. See `README.md`, `INSTALL.md`, `BUILD.md` and `docs/CONNECT-AGENTS.md` for current facts.
+
 # Mango Client 2.0 — Thiết kế gộp sâu (Deep Merge)
 
 > **Trạng thái:** Quản trị viên đã chốt 6 quyết định. Tài liệu này là thiết kế để triển khai.

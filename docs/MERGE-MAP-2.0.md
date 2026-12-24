@@ -1,3 +1,5 @@
+> **Historical document.** Counts, versions and paths below describe the release named in this file, not current Mango. See `README.md`, `INSTALL.md`, `BUILD.md` and `docs/CONNECT-AGENTS.md` for current facts.
+
 # Mango Client 2.0 — Bản đồ mã nguồn MangoMCP 0.14.2 (chuẩn bị gộp sâu)
 
 > **Mục đích:** lập bản đồ toàn bộ mã nguồn MangoMCP 0.14.2 trên máy client để gộp nó vào Mango Client (Python) thành **MỘT chương trình duy nhất** — không còn Core (SYSTEM) / Agent / Config GUI riêng, không còn gọi HTTP qua `localhost:8766`.
