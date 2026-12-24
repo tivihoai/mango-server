@@ -12,7 +12,7 @@ the machine can be controlled from the dashboard or from any MCP-compatible
 AI (Claude Desktop, Gemini CLI, ChatGPT, …) through the server's MCP
 endpoint.
 
-- **Server:** Mango Server `1.4.2` — pure Python (Starlette / uvicorn /
+- **Server:** Mango Server `1.4.3` — pure Python (Starlette / uvicorn /
   websockets / MCP).
 - **Client:** Mango Client `2.3.3` (Windows), `2.3.1` (Linux) and `2.3.0`
   (macOS) — Windows runs as SYSTEM at startup, 113 tools in the
@@ -20,9 +20,9 @@ endpoint.
   from the server.
 
 > **Status:** this project is used in production on a small home setup
-> (one server, a handful of Windows machines). Windows is the tested
-> platform. The server is pure Python and should run on Linux, but that
-> has not been tested yet.
+> (one server, a handful of Windows machines). The server runs on Windows
+> or Linux with systemd (Debian/Ubuntu tested in production since
+> 1.4.3); clients run on Windows, Linux and macOS.
 
 ## How it works
 
@@ -164,7 +164,7 @@ when the server comes back, the machine reconnects by itself.
 You need one machine for the server (Windows, always on) and one or more
 Windows machines as clients. Full steps: [`INSTALL.md`](INSTALL.md).
 
-1. **Install Mango Server** — run `MangoServer-Setup-1.4.2.exe` on the
+1. **Install Mango Server** — run `MangoServer-Setup-1.4.3.exe` on the
    server machine (double-click, approve the admin prompt). Enter the
    port (default `8443`), the data directory, and an admin password.
    **Save the admin password and the agent token shown at the end** —
@@ -212,7 +212,7 @@ mango-server/
 ├── LICENSE                    MIT (proposed — see below)
 ├── .gitignore
 ├── requirements-server.txt    Python dependencies of the server
-├── server/                    Mango Server 1.4.2 (pure Python)
+├── server/                    Mango Server 1.4.3 (pure Python)
 │   ├── mangoserver/           app, auth, dashboard, hub, MCP endpoint,
 │   │   ├── static/            logo, favicon, icons
 │   │   └── ...                monitor, packages, registry, security
@@ -265,10 +265,11 @@ plus `agent-desktop.exe` and `MangoOverlay.exe`) — a separate component
 that is not in this repo; see `BUILD.md` for where it comes from.
 
 Prebuilt installers are **not** committed to this repo. They are
-published as **GitHub Release assets** (`MangoServer-Setup-1.4.2.exe`,
-`MangoServer-1.4.2.zip`, `MangoClient-Setup-2.3.3.exe`,
+published as **GitHub Release assets** (`MangoServer-Setup-1.4.3.exe`,
+`MangoServer-1.4.3.zip`, `MangoClient-Setup-2.3.3.exe`,
 `MangoClient-Setup-2.3.3-CustomHost.exe`, `MangoClient-2.3.3.zip`,
-`MangoClient-2.3.0-macOS.zip`, `MangoClient-2.3.1-linux.zip`).
+`MangoClient-2.3.0-macOS.zip`, `MangoClient-2.3.1-linux.zip`,
+`MangoServer-1.4.3-linux.tar.gz`).
 
 ## Security
 

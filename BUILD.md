@@ -69,10 +69,10 @@ except where a test file says otherwise.
 On Windows, in PowerShell, from the `server-setup/` folder:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build_server_setup.ps1 -Version "1.4.2"
+powershell -ExecutionPolicy Bypass -File .\build_server_setup.ps1 -Version "1.4.3"
 ```
 
-- Produces `MangoServer-Setup-1.4.2.exe` (plus `MangoServer-1.4.2.zip`,
+- Produces `MangoServer-Setup-1.4.3.exe` (plus `MangoServer-1.4.3.zip`,
   the server package).
 - The build verifies the version string is consistent everywhere,
   checks the installer scripts' encoding, compiles the C# GUI with

@@ -1,0 +1,27 @@
+[Unit]
+Description=Mango Server (MCP hub for MangoClient machines)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mangoserver
+Group=mangoserver
+WorkingDirectory=/opt/mangoserver/server
+ExecStart=/opt/mangoserver/start_server.sh
+# Restart/snapshot-restore tu dashboard di qua systemctl (xem
+# server_ops.systemd_unit); KillMode=process de worker khoi phuc
+# (tien trinh con cua Server) song sot khi unit bi stop/restart.
+Environment=MANGO_SERVER_SYSTEMD_UNIT=mangoserver.service
+Restart=on-failure
+RestartSec=5
+KillMode=process
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/mangoserver
+
+[Install]
+WantedBy=multi-user.target

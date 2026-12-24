@@ -30,5 +30,11 @@ nhất đúng nền tảng máy, gói sai nền tảng bị từ chối
 không nhận gói client zip qua dashboard/MCP (INTEGRATED_STACK),
 heartbeat ack tự hủy target cũ sai nền tảng, hủy target ghi đúng
 trạng thái cancelled.
+
+Mới ở 1.4.3: tương thích Claude custom connector — callback
+claude.ai được chấp nhận sẵn, GET/OPTIONS /mcp chưa xác thực trả
+401 discovery (không 405), request discovery không token không tính
+vào rate limiter, scope offline_access, iss trong authorize
+response, URL domain-only cũng dùng được như /mcp.
 """
-VERSION = "1.4.2"
+VERSION = "1.4.3"

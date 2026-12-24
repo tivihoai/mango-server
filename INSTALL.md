@@ -9,13 +9,13 @@ installers yourself, see [`BUILD.md`](BUILD.md).
 
 | Component | Requirements |
 |---|---|
-| Mango Server | Windows 10 or later, always on. The installer bundles its own Python 3.12 runtime — you do not need to install Python separately for the `Setup.exe` path. |
+| Mango Server | Windows 10 or later **or Linux with systemd** (Debian/Ubuntu), always on. The Windows installer bundles its own Python 3.12 runtime; the Linux installer creates a venv (needs `python3` + `python3-venv`). |
 | Mango Client | Windows 10 or later, administrator rights to install. |
 | Network | Clients connect **out** to the server (WebSocket). No inbound port is needed on a client machine. The server listens on port `8443` by default. |
 
 ## 1. Install Mango Server
 
-1. Copy `MangoServer-Setup-1.4.2.exe` to the server machine and
+1. Copy `MangoServer-Setup-1.4.3.exe` to the server machine and
    double-click it. Approve the administrator prompt.
 2. Enter:
    - **Port** — default `8443`.
@@ -37,12 +37,12 @@ installers yourself, see [`BUILD.md`](BUILD.md).
    replaces the password while keeping enrolled machines and tokens.
 5. Open `http://127.0.0.1:8443/dashboard` on the server machine and log
    in with the admin password. `http://127.0.0.1:8443/health` should
-   return `{"status":"ok","version":"1.4.2"}`.
+   return `{"status":"ok","version":"1.4.3"}`.
 
 ### Silent install
 
 ```bat
-MangoServer-Setup-1.4.2.exe /SILENT /PORT:8443 /DATADIR:C:\MangoMCPServer\data /ADMINPASSWORD:<your-admin-password>
+MangoServer-Setup-1.4.3.exe /SILENT /PORT:8443 /DATADIR:C:\MangoMCPServer\data /ADMINPASSWORD:<your-admin-password>
 ```
 
 Omit `/ADMINPASSWORD:` to get a random generated password (shown in the
@@ -66,9 +66,37 @@ a reverse proxy with TLS, not directly on a public IP.
 
 - Dashboard: `http://127.0.0.1:8443/dashboard` (or your public URL).
 - Health: `http://127.0.0.1:8443/health` →
-  `{"status":"ok","version":"1.4.2"}`.
+  `{"status":"ok","version":"1.4.3"}`.
 - After a reboot the server must come back by itself (Scheduled Task
   `MangoServer`, SYSTEM, "At startup"). No login is needed.
+
+### Install Mango Server on Linux (systemd)
+
+Same server, same data format as Windows. From a repo checkout or the
+`MangoServer-<version>-linux.tar.gz` package:
+
+```sh
+tar -xzf MangoServer-1.4.3-linux.tar.gz
+cd MangoServer-1.4.3-linux
+sudo ./server-setup/linux/install_server.sh
+```
+
+This creates the `mangoserver` system user, installs to
+`/opt/mangoserver` (`server/`, `data/`, `snapshots/`, `venv/`), and
+registers the `mangoserver.service` systemd unit (starts at boot,
+restarts on failure). Set `MANGO_ADMIN_PASSWORD` beforehand to choose
+the admin password, or save the generated one shown once at the end,
+together with the Agent token. Set `MANGO_PUBLIC_BASE_URL` on a fresh
+install so OAuth discovery advertises your public HTTPS hostname.
+
+Verify with `curl http://127.0.0.1:8443/health` and
+`systemctl status mangoserver`; logs are in
+`/opt/mangoserver/server.log`. Re-running the installer upgrades the
+code and keeps `data/`; `uninstall_server.sh` removes the unit and
+keeps the data (`--purge` deletes it). Full notes, including
+Windows↔Linux migration and the polkit rule the dashboard
+Restart/snapshot-restore needs, are in
+[`server-setup/linux/README-linux.md`](server-setup/linux/README-linux.md).
 
 ## 2. Install Mango Client on each Windows machine
 

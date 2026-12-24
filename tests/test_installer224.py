@@ -62,7 +62,7 @@ class Installer224(unittest.TestCase):
         self.assertIn("PUBLIC_GUARD", BUILD)
         self.assertIn("PreconfiguredHost", BUILD)
         self.assertIn("__MANGO_PRECONFIGURED_HOST__", CS)
-        self.assertNotIn("mango.example.com", CS)
+        self.assertNotIn("htpc.info", CS)
 
     # --- 2.3.0 ACL root fix ---
     def test_acl_grant_root_without_T_and_reset_children(self):

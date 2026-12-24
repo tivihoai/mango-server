@@ -3,6 +3,37 @@
 All notable changes to Mango Server and Mango Client are documented here.
 Versions follow the pair `Server x.y.z + Client a.b.c`.
 
+## Server 1.4.3 — 2026-12-23/25 — Claude connector + Linux server
+
+- Callback chính thức `https://claude.ai/api/mcp/auth_callback` được
+  chấp nhận sẵn như redirect Gemini: OAuth client tạo tay để trống
+  Redirect URI vẫn nối Claude được (vẫn bắt PKCE S256 + client secret
+  với confidential client). Trước đây authorize trả 400 vì callback
+  Claude chưa đăng ký, Claude báo “Couldn't reach”.
+- `GET`/`DELETE /mcp` chưa xác thực trả 401 kèm discovery
+  `WWW-Authenticate` (trước đây 405), `OPTIONS` trả CORS preflight;
+  request discovery không token không tính vào auth rate limiter để
+  IP egress dùng chung của Anthropic/Google không bị khóa oan.
+- Scope `offline_access`, `iss` trong authorize response, audit
+  `oauth.authorize_rejected`, trang consent hiện host đích.
+- URL domain-only dùng được như `/mcp` (metadata resource khớp URL
+  đã nhập); URL chuẩn vẫn là `https://<host>/mcp`.
+- **Server chạy chính thức trên Linux (systemd):** bộ cài
+  `server-setup/linux/` (installer, unit `mangoserver.service`,
+  polkit rule cho dashboard Restart/snapshot-restore,
+  start/stop/restart/uninstall script, gói
+  `MangoServer-1.4.3-linux.tar.gz`), quyền dữ liệu thư mục 700 /
+  file 600, snapshot ghi nhận platform và giữ mode file. Cùng định
+  dạng dữ liệu với Windows nên chuyển host Windows↔Linux bằng
+  snapshot, client/token/OAuth/signing key giữ nguyên, không enroll
+  lại. Đã cutover production sang Debian 13 VM ngày 2026-12-25.
+- Server enforce `desired_scope` ở cả MCP và dashboard
+  (`TOOL_NOT_IN_SCOPE`): máy Restricted chưa áp scope xuống client
+  vẫn không gọi được tool ngoài scope như `powershell`.
+- `upgrade_available` gửi kèm chữ ký Ed25519 của gói đã ký.
+- Client giữ nguyên: Windows 2.3.3, macOS 2.3.0, Linux 2.3.1,
+  Android 1.1.9, MangoMCP engine 0.15.0.
+
 ## Windows Client 2.3.3 — 2026-12-17 — Overlay on-demand (không thường trú)
 
 - **MangoOverlay.exe không còn thường trú:** không pill/tray/process
@@ -235,7 +266,7 @@ thực cùng chạy song song trên `/mcp`.
 ### Server 1.3.0 — merge live 1.2.3 + sửa persistence (2026-12-05)
 
 Máy live đã tìm thấy (máy `MCPServer`, qua kết nối MCP trực tiếp
-`https://mcpserver.example.com/mcp`) và code live 1.2.3 đã sync về
+`https://mango.example.com/mcp`) và code live 1.2.3 đã sync về
 `mangoserver-123-live/`. Phát hiện quan trọng: **live 1.2.3 không có
 đợt hardening 01-12** (mật khẩu SHA-256 tối thiểu 4 ký tự, không CSRF,
 không ký gói Ed25519, `init_server.py` ghi cứng mật khẩu "[redacted weak legacy password]") nên

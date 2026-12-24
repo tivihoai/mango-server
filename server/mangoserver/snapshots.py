@@ -8,7 +8,9 @@ Snapshot nam o <server_root>/snapshots/<id>/ gom:
   code/          — toan bo thu muc code Server (run_server.py,
                    mangoserver/*.py; tru __pycache__)
   root/          — start_server.bat, stop_server.ps1,
-                   autostart-server.ps1, restart_server.ps1 (neu co)
+                   autostart-server.ps1, restart_server.ps1 (Windows)
+                   hoac start/stop/restart_server.sh +
+                   mangoserver.service (Linux), neu co
 
 Nho vay rollback giu nguyen setup/token/client: mat khau quan tri +
 agent token + enrollment token (auth.json), OAuth client/token
@@ -42,7 +44,7 @@ from pathlib import Path
 
 from . import VERSION
 from .restore_worker import ROOT_FILES
-from .server_ops import validate_registry_data
+from .server_ops import systemd_unit, validate_registry_data
 
 FORMAT_VERSION = 1
 SNAPSHOT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
@@ -103,6 +105,12 @@ def _copy_into(src_base, dst_base, section, manifest_files, order_last=()):
         dest = Path(dst_base) / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dest)
+        if os.name != "nt":
+            # Giu mode: signing_key.pem 0600, script .sh 0755.
+            try:
+                shutil.copymode(src, dest)
+            except OSError:
+                pass
         manifest_files.append({
             "path": "%s/%s" % (section, rel.as_posix()),
             "size": dest.stat().st_size,
@@ -292,6 +300,11 @@ class SnapshotManager:
                 if src.is_file():
                     dest_file = tmp / "root" / name_
                     shutil.copyfile(src, dest_file)
+                    if os.name != "nt":
+                        try:
+                            shutil.copymode(src, dest_file)
+                        except OSError:
+                            pass
                     manifest_files.append({
                         "path": "root/%s" % name_,
                         "size": dest_file.stat().st_size,
@@ -305,6 +318,7 @@ class SnapshotManager:
                 "name": str(name or snapshot_id),
                 "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "server_version": self.version,
+                "platform": sys.platform,
                 "data_dir": str(self.data_dir),
                 "code_dir": str(self.code_dir),
                 "root_dir": str(self.root_dir),
@@ -405,10 +419,31 @@ class SnapshotManager:
         return {"ok": True, "deleted": str(snapshot_id)}
 
     # ----- restore (staged, ngoai tien trinh) -----
+    def _systemd_unit(self):
+        # start_mode="command" (staging/test) ep duong command, khong
+        # dung systemd ke ca khi bien moi truong co dat.
+        if self.start_mode == "command":
+            return None
+        return systemd_unit()
+
+    def _stop_spec(self):
+        unit = self._systemd_unit()
+        if unit:
+            return {"mode": "systemd", "unit": unit}
+        return {"mode": "cmdline"}
+
     def _start_spec(self):
-        bat = self.root_dir / "start_server.bat"
-        if self.start_mode != "command" and bat.is_file():
-            return {"mode": "bat", "bat": str(bat)}
+        unit = self._systemd_unit()
+        if unit:
+            return {"mode": "systemd", "unit": unit}
+        if self.start_mode != "command" and os.name == "nt":
+            bat = self.root_dir / "start_server.bat"
+            if bat.is_file():
+                return {"mode": "bat", "bat": str(bat)}
+        if self.start_mode != "command" and os.name != "nt":
+            sh = self.root_dir / "start_server.sh"
+            if sh.is_file():
+                return {"mode": "sh", "sh": str(sh)}
         return {
             "mode": "command",
             "command": [sys.executable,
@@ -433,7 +468,8 @@ class SnapshotManager:
             "expected_version": manifest.get("server_version"),
             "pre_expected_version": self.version,
             "health_timeout_seconds": 60,
-            "stop": {"mode": "cmdline"},
+            "stop": self._stop_spec(),
+            "snapshot_platform": manifest.get("platform"),
             "start": self._start_spec(),
             "delay_seconds": 2,
             "log_path": str(self.root_dir / "snapshot-restore.log"),
@@ -468,7 +504,10 @@ class SnapshotManager:
             [sys.executable, str(worker_dest), str(plan_path)],
             cwd=str(self.root_dir),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL, close_fds=True)
+            stdin=subprocess.DEVNULL, close_fds=True,
+            # Linux/systemd: worker phai song sot khi Server bi dung
+            # (unit dat KillMode=process, xem server-setup/linux/).
+            start_new_session=(os.name != "nt"))
         return {"ok": True, "restoring": str(snapshot_id),
                 "pre_snapshot": pre["id"], "worker_pid": proc.pid,
                 "result_path": plan["result_path"],

@@ -49,6 +49,12 @@ class PackageSigner:
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import ed25519
         if self.key_path.exists():
+            if os.name != "nt":
+                try:
+                    if self.key_path.stat().st_mode & 0o077:
+                        os.chmod(self.key_path, 0o600)
+                except OSError:
+                    pass
             data = self.key_path.read_bytes()
             self._private_key = serialization.load_pem_private_key(data, password=None)
         else:
@@ -58,11 +64,21 @@ class PackageSigner:
                 serialization.Encoding.PEM,
                 serialization.PrivateFormat.PKCS8,
                 serialization.NoEncryption())
-            self.key_path.write_bytes(pem)
-            try:
-                os.chmod(self.key_path, 0o600)
-            except OSError:
-                pass
+            if os.name != "nt":
+                # Tao thang 0600 (O_EXCL): khong co cua so khoa rieng
+                # doc duoc boi user khac giua write va chmod.
+                fd = os.open(self.key_path,
+                             os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                try:
+                    os.write(fd, pem)
+                finally:
+                    os.close(fd)
+            else:
+                self.key_path.write_bytes(pem)
+                try:
+                    os.chmod(self.key_path, 0o600)
+                except OSError:
+                    pass
         return self._private_key
 
     def public_key_pem(self) -> str:

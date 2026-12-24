@@ -160,7 +160,9 @@ class OAuthTestCase(unittest.TestCase):
             r = self.client.get(path)
             self.assertEqual(r.status_code, 200, r.text)
             body = r.json()
-            self.assertEqual(body["resource"], MCP_URL)
+            expected = MCP_URL if path.endswith("/mcp") else \
+                "https://mango.example.com"
+            self.assertEqual(body["resource"], expected)
             self.assertIn("https://mango.example.com",
                           body["authorization_servers"])
             self.assertIn("read", body["scopes_supported"])
@@ -657,3 +659,67 @@ class OAuthTestCase(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClaudeConnectorTestCase(OAuthTestCase):
+    CLAUDE_REDIRECT = "https://claude.ai/api/mcp/auth_callback"
+
+    def test_claude_manual_client_empty_redirects(self):
+        created = self._create_oauth_client(
+            name="Claude_Hongthuy", groups=["read", "control", "files", "admin"],
+            redirects=[])
+        url, verifier, params = self._authorize_url(
+            created["client_id"], redirect_uri=self.CLAUDE_REDIRECT,
+            scope="read control files admin offline_access")
+        # _authorize_url nối query thô: scope có khoảng trắng cần encode.
+        url = url.replace("scope=read control files admin offline_access",
+                          "scope=read+control+files+admin+offline_access")
+        r = self.client.get(url)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn("claude.ai", r.text)
+        r = self._consent(params)
+        location = self._redirect_target(r)
+        q = parse_qs(urlparse(location).query)
+        self.assertTrue(location.startswith(self.CLAUDE_REDIRECT), location)
+        self.assertEqual(q["iss"][0], "https://mango.example.com")
+        r = self._exchange_code(created["client_id"], created["client_secret"],
+                                q["code"][0], verifier,
+                                redirect_uri=self.CLAUDE_REDIRECT)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn("offline_access", r.json()["scope"])
+        r = self._mcp(r.json()["access_token"], "tools/list")
+        self.assertEqual(r.status_code, 200, r.text)
+
+    def test_claude_dcr_and_discovery_methods(self):
+        r = self.client.post("/oauth/register", json={
+            "client_name": "Claude",
+            "redirect_uris": [self.CLAUDE_REDIRECT],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "scope": "read control files admin offline_access",
+            "token_endpoint_auth_method": "none",
+        })
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertIn("offline_access", r.json()["scope"])
+        for method in ("GET", "DELETE"):
+            r = self.client.request(method, "/mcp")
+            self.assertEqual(r.status_code, 401, (method, r.text))
+            self.assertIn("resource_metadata=",
+                          r.headers.get("www-authenticate", ""))
+            self.assertIn("offline_access",
+                          r.headers.get("www-authenticate", ""))
+        r = self.client.options("/mcp")
+        self.assertEqual(r.status_code, 204)
+        self.assertIn("Authorization",
+                      r.headers.get("access-control-allow-headers", ""))
+        # Discovery không token nhiều lần không bị rate-limit khóa.
+        for _ in range(15):
+            r = self._mcp(None, "initialize")
+            self.assertEqual(r.status_code, 401)
+        # URL domain-only: metadata gốc resource = domain, POST / 401.
+        r = self.client.get("/.well-known/oauth-protected-resource")
+        self.assertEqual(r.json()["resource"],
+                         "https://mango.example.com")
+        r = self.client.post("/", json={"jsonrpc": "2.0", "id": 1,
+                                        "method": "initialize", "params": {}})
+        self.assertEqual(r.status_code, 401, r.text)

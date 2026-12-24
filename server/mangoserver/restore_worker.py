@@ -11,8 +11,9 @@ khong anh huong worker. Ke hoach (plan JSON) do snapshots.py ghi:
     "health_url": "http://127.0.0.1:8443/health" (co the null),
     "expected_version": "1.3.3" (co the null),
     "health_timeout_seconds": 60,
-    "stop":  {"mode": "cmdline"|"none"},
-    "start": {"mode": "bat"|"command"|"none", "bat": ..., "command": [...]},
+    "stop":  {"mode": "cmdline"|"systemd"|"none", "unit": ...},
+    "start": {"mode": "bat"|"sh"|"systemd"|"command"|"none",
+              "bat": ..., "sh": ..., "unit": ..., "command": [...]},
     "delay_seconds": 2, "log_path": ..., "result_path": ...
   }
 
@@ -33,7 +34,10 @@ import urllib.request
 from pathlib import Path
 
 ROOT_FILES = ("start_server.bat", "stop_server.ps1",
-              "autostart-server.ps1", "restart_server.ps1")
+              "autostart-server.ps1", "restart_server.ps1",
+              # Linux (ban sao o root khi chay tren Linux/systemd):
+              "start_server.sh", "stop_server.sh", "restart_server.sh",
+              "mangoserver.service")
 # Thu muc/file khong bao gio nam trong snapshot va khong bi xoa khi
 # thay data/code: snapshots nam o root, ngoai data/code.
 SKIP_NAMES = {"__pycache__"}
@@ -95,7 +99,21 @@ def wait_health(plan, expected_version=None):
 
 
 def _norm(path):
-    return os.path.normpath(str(path)).lower()
+    # Windows: duong dan khong phan biet hoa/thuong. Linux: phan biet
+    # — ha chu thuong se khop nham data_dir khac chi khac hoa/thuong.
+    text = os.path.normpath(str(path))
+    return text.lower() if os.name == "nt" else text
+
+
+def _copy_file_mode(src, dst):
+    """Copy file + giu nguyen mode (Linux): signing_key.pem 0600 va
+    script .sh 0755 khong duoc thanh 0644 sau snapshot/restore."""
+    shutil.copyfile(src, dst)
+    if os.name != "nt":
+        try:
+            shutil.copymode(src, dst)
+        except OSError:
+            pass
 
 
 def find_server_pids(data_dir):
@@ -144,6 +162,21 @@ def stop_server(plan):
     if mode == "none":
         _log(plan, "stop: bo qua (mode none)")
         return []
+    if mode == "systemd":
+        # Server duoi systemd: phai dung qua systemctl, neu tu giet PID
+        # thi Restart=on-failure bat lai ngay giua luc doi data/code.
+        unit = (plan.get("stop") or {}).get("unit") or "mangoserver.service"
+        _log(plan, "stop: systemctl stop %s" % unit)
+        subprocess.run(["systemctl", "stop", unit],
+                       capture_output=True, timeout=90)
+        deadline = time.time() + 20
+        while time.time() < deadline and find_server_pids(plan["data_dir"]):
+            time.sleep(0.5)
+        remaining = find_server_pids(plan["data_dir"])
+        if remaining:
+            raise RuntimeError(
+                "systemctl stop xong ma Server van chay, PID: %s" % remaining)
+        return []
     pids = find_server_pids(plan["data_dir"])
     for pid in pids:
         _log(plan, "stop: dung PID %d" % pid)
@@ -178,6 +211,21 @@ def start_server(plan):
     if mode == "none":
         _log(plan, "start: bo qua (mode none)")
         return None
+    if mode == "systemd":
+        unit = start.get("unit") or "mangoserver.service"
+        _log(plan, "start: systemctl start %s" % unit)
+        subprocess.run(["systemctl", "start", unit],
+                       capture_output=True, timeout=90)
+        return None
+    if mode == "sh":
+        sh = start["sh"]
+        _log(plan, "start: %s" % sh)
+        proc = subprocess.Popen(
+            ["/bin/sh", sh], cwd=str(Path(sh).parent),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL, close_fds=True,
+            start_new_session=True)
+        return proc.pid
     if mode == "bat":
         bat = start["bat"]
         _log(plan, "start: %s" % bat)
@@ -198,7 +246,8 @@ def start_server(plan):
         proc = subprocess.Popen(
             command, cwd=start.get("cwd") or None,
             stdout=stdout, stderr=subprocess.STDOUT if log_file else subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL, close_fds=True)
+            stdin=subprocess.DEVNULL, close_fds=True,
+            start_new_session=(os.name != "nt"))
         if log_file:
             log_file.close()
         return proc.pid
@@ -218,7 +267,7 @@ def _copy_tree(src, dst):
             target.mkdir(parents=True, exist_ok=True)
         elif entry.is_file():
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(entry, target)
+            _copy_file_mode(entry, target)
 
 
 def _rename_retry(src, dst, attempts=10):
@@ -251,7 +300,7 @@ def _sync_tree(src, dst):
             target.mkdir(parents=True, exist_ok=True)
         elif entry.is_file():
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(entry, target)
+            _copy_file_mode(entry, target)
     for entry in sorted(dst.rglob("*"), reverse=True):
         rel = entry.relative_to(dst)
         if any(part in SKIP_NAMES for part in rel.parts):
@@ -325,9 +374,9 @@ def apply_snapshot(plan, snapshot_dir):
                 dest = root_dir / name
                 if dest.exists():
                     backup = root_dir / (name + ".restore-old-" + stamp)
-                    shutil.copyfile(dest, backup)
+                    _copy_file_mode(dest, backup)
                     root_backup[name] = str(backup)
-                shutil.copyfile(src_file, dest)
+                _copy_file_mode(src_file, dest)
                 _log(plan, "apply: root/%s" % name)
     kept["root_backup"] = root_backup
     kept["stamp"] = stamp
@@ -360,7 +409,7 @@ def rollback_kept(plan, kept):
     root_dir = Path(plan["root_dir"])
     for name, backup in (kept.get("root_backup") or {}).items():
         if Path(backup).exists():
-            shutil.copyfile(backup, root_dir / name)
+            _copy_file_mode(backup, root_dir / name)
 
 
 def cleanup_kept(plan, kept):
@@ -402,6 +451,12 @@ def run_plan(plan):
     if delay > 0:
         time.sleep(delay)
     _log(plan, "=== restore bat dau: %s ===" % plan.get("snapshot_dir"))
+    snap_platform = plan.get("snapshot_platform")
+    if snap_platform and snap_platform != sys.platform:
+        _log(plan, "CANH BAO: snapshot tao tren %s, may nay la %s — "
+                   "data/code dung chung duoc, script root (.bat/.ps1 "
+                   "hay .sh/.service) can kiem tra lai"
+                   % (snap_platform, sys.platform))
     kept = None
     try:
         stop_server(plan)

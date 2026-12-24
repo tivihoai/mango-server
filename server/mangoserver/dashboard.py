@@ -371,6 +371,16 @@ def make_dashboard_routes():
             return _json_err("Khong tim thay may", 404)
         if rec.get("status") != "approved":
             return _json_err(f"May chua duoc duyet (trang thai: {rec.get('status')})", 403)
+        # Scope máy cũng enforce ở Server (như đường MCP): tool ngoài
+        # desired_scope không tới máy, kể cả khi client chưa áp scope.
+        desired = rec.get("desired_scope")
+        if desired is not None and tool not in desired:
+            st.audit.append("dashboard.machine_call", actor="admin:dashboard",
+                            machine_id=machine_id, tool=tool, ok=False,
+                            error_code="TOOL_NOT_IN_SCOPE")
+            return _json_err(
+                f"TOOL_NOT_IN_SCOPE: Tool {tool} khong nam trong scope cua may",
+                403)
         if not st.hub.is_connected(machine_id) or not st.registry.is_online(rec):
             return _json_err("May khong online", 503)
         # 1.2.2 (R9): dashboard cũng phải qua kiểm tra tool group
@@ -910,7 +920,10 @@ def make_dashboard_routes():
             return err
         st = request.app.state
         try:
-            script = schedule_server_restart(str(st.data_dir))
+            script = schedule_server_restart(
+                str(st.data_dir),
+                host=getattr(st, "server_host", "127.0.0.1"),
+                port=getattr(st, "server_port", 8443))
         except Exception as exc:
             return _json_err(f"Khong len lich khoi dong lai duoc: {exc}", 500)
         st.audit.append("dashboard.server_restart", actor="admin",
@@ -1299,10 +1312,17 @@ def make_dashboard_routes():
                     "note": pkg.get("note", ""),
                     "download_url": f"/api/packages/{pkg.get('version')}/download"}
 
+        from .packages import package_platform
         apks = [p for p in pkgs
                 if str(p.get("filename", "")).lower().endswith(".apk")]
-        zips = [p for p in pkgs
-                if str(p.get("filename", "")).lower().endswith(".zip")]
+        # Loc theo nen tang that (1.4.2 guard): zip Linux/macOS khong
+        # duoc hien thanh "goi Windows" chi vi no moi nhat trong kho.
+        by_platform = {}
+        for platform in ("windows", "linux", "macos"):
+            matches = [p for p in pkgs
+                       if package_platform(p) == platform
+                       and str(p.get("filename", "")).lower().endswith(".zip")]
+            by_platform[platform] = _dl(matches[-1]) if matches else None
         installers = [{
             "name": rec.get("name"),
             "kind": rec.get("kind", "other"),
@@ -1314,7 +1334,9 @@ def make_dashboard_routes():
         } for rec in st.installers.list()]
         return _json_ok({
             "android": _dl(apks[-1]) if apks else None,
-            "windows_package": _dl(zips[-1]) if zips else None,
+            "windows_package": by_platform["windows"],
+            "linux_package": by_platform["linux"],
+            "macos_package": by_platform["macos"],
             "installers": installers,
         })
 
@@ -1334,20 +1356,22 @@ def make_dashboard_routes():
         except Exception:
             return _json_err("Yeu cau khong hop le (can multipart/form-data)", 400)
         kind = str(form.get("kind", "other") or "other").strip().lower()
-        if kind not in ("client", "server", "other"):
+        if kind not in ("client", "client-linux", "client-macos",
+                        "server", "other"):
             kind = "other"
         note = str(form.get("note", "") or "")
         upload = form.get("file")
         if upload is None or not hasattr(upload, "read"):
-            return _json_err("Thieu file cai dat (.exe, .zip hoac .apk)", 400)
+            return _json_err("Thieu file cai dat (.exe, .zip, .apk, .tar.gz, .tgz, .sh hoac .deb)", 400)
         filename = str(getattr(upload, "filename", "") or "")
         if (".." in filename or "/" in filename or "\\" in filename
                 or not filename):
             return _json_err("Ten file khong hop le", 400)
-        if not (filename.lower().endswith(".exe")
-                or filename.lower().endswith(".zip")
-                or filename.lower().endswith(".apk")):
-            return _json_err("File cai dat phai la .exe, .zip hoac .apk", 400)
+        if not filename.lower().endswith(
+                (".exe", ".zip", ".apk", ".tar.gz", ".tgz", ".sh", ".deb")):
+            return _json_err(
+                "File cai dat phai la .exe, .zip, .apk, .tar.gz, .tgz, "
+                ".sh hoac .deb", 400)
         installers_dir = st.installers.installers_dir
         installers_dir.mkdir(parents=True, exist_ok=True)
         tmp_path = installers_dir / (filename + ".tmp")
@@ -1421,6 +1445,12 @@ def make_dashboard_routes():
             media = "application/vnd.android.package-archive"
         elif name.lower().endswith(".zip"):
             media = "application/zip"
+        elif name.lower().endswith((".tar.gz", ".tgz")):
+            media = "application/gzip"
+        elif name.lower().endswith(".deb"):
+            media = "application/vnd.debian.binary-package"
+        elif name.lower().endswith(".sh"):
+            media = "application/x-sh"
         else:
             media = "application/octet-stream"
         return FileResponse(str(path), media_type=media,
@@ -1622,7 +1652,7 @@ code{background:#1e293b;padding:1px 5px;border-radius:4px;font-size:12px}
     <button data-tab="logs" onclick="showTab('logs')">Logs máy</button>
     <button data-tab="audit" onclick="showTab('audit')">Nhật ký thao tác</button>
     <button data-tab="tokens" onclick="showTab('tokens')">Token Agent</button>
-    <button data-tab="oauth" onclick="showTab('oauth')">OAuth (Gemini)</button>
+    <button data-tab="oauth" onclick="showTab('oauth')">OAuth (Gemini/Claude)</button>
     <button data-tab="config" onclick="showTab('config')">Cấu hình</button>
     <button data-tab="server" onclick="showTab('server')">Quản lý Server</button>
     <button data-tab="downloads" onclick="showTab('downloads')">Tải về</button>
@@ -1669,7 +1699,7 @@ code{background:#1e293b;padding:1px 5px;border-radius:4px;font-size:12px}
   </div>
 
   <div id="tab-oauth" class="card hidden">
-    <h2>OAuth client — cho Gemini / MCP client chuẩn (1.3.1)</h2>
+    <h2>OAuth client — cho Gemini / Claude / MCP client chuẩn</h2>
     <p class="muted">Gemini từ chối bearer token tĩnh và bắt buộc OAuth. Cách dùng: tạo OAuth client ở đây, lấy <b>client ID + client secret</b> (secret chỉ hiện 1 lần) dán vào form add MCP của Gemini, cùng các URL bên dưới. Gemini cũng có thể tự đăng ký client động (không cần tạo tay) — lúc đó admin chọn máy + nhóm tool trên trang xác nhận.</p>
     <h3>Endpoint dùng cho Gemini</h3>
     <pre id="oauthEndpoints">Đang tải...</pre>
@@ -1678,10 +1708,10 @@ code{background:#1e293b;padding:1px 5px;border-radius:4px;font-size:12px}
     <input id="oauthBaseUrl" placeholder="https://mango.example.com">
     <button class="primary" onclick="saveOAuthBaseUrl()">Lưu URL công khai</button>
     <h3>Tạo OAuth client mới</h3>
-    <input id="oauthName" placeholder="Tên client (vd: Gemini)">
+    <input id="oauthName" placeholder="Tên client (vd: Gemini, Claude)">
     <input id="oauthMachines" placeholder="Máy được chạm: * hoặc machine_id, cách nhau bằng dấu phẩy (để trống = chọn lúc xác nhận)">
     <input id="oauthGroups" placeholder="Nhóm tool: read,control,files,admin (cách nhau bằng dấu phẩy)">
-    <input id="oauthRedirects" placeholder="Redirect URI (vd: https://vertexaisearch.cloud.google.com/oauth-redirect), cách nhau bằng dấu phẩy — redirect của Gemini được chấp nhận sẵn">
+    <input id="oauthRedirects" placeholder="Redirect URI, cách nhau bằng dấu phẩy — callback Gemini/Claude được chấp nhận sẵn, có thể để trống">
     <button class="primary" onclick="createOAuthClient()">Tạo OAuth client</button>
     <pre id="oauthOut" class="hidden"></pre>
     <div id="oauthEdit"></div>
@@ -1748,14 +1778,16 @@ code{background:#1e293b;padding:1px 5px;border-radius:4px;font-size:12px}
     <p class="muted">Tải file cài đặt về máy để cài mới, không cần tìm file nữa. Chỉ Quản trị viên đã đăng nhập mới thấy trang này; file không công khai.</p>
     <div id="dlBody"><p class="muted">Đang tải…</p></div>
     <h3>Upload file cài đặt</h3>
-    <p class="muted">Upload file .exe / .zip / .apk (tối đa 200MB). File cài đặt Windows (Setup .exe, bản chuẩn và bản CustomHost) và file Server (.exe / .zip) upload ở đây sau khi build xong trên máy Windows.</p>
+    <p class="muted">Upload file .exe / .zip / .apk / .tar.gz / .tgz / .sh / .deb (tối đa 200MB). File cài đặt Windows (Setup .exe), Linux (.tar.gz / install_server.sh), macOS và file Server upload ở đây sau khi build xong.</p>
     <select id="instKind" style="width:auto;display:inline-block">
       <option value="client">Client Windows</option>
+      <option value="client-linux">Client Linux</option>
+      <option value="client-macos">Client macOS</option>
       <option value="server">Server</option>
       <option value="other">Khác</option>
     </select>
     <input id="instNote" placeholder="Ghi chú (vd: bản chuẩn / CustomHost)">
-    <input id="instFile" type="file" accept=".exe,.zip,.apk">
+    <input id="instFile" type="file" accept=".exe,.zip,.apk,.tar.gz,.tgz,.sh,.deb">
     <button class="primary" onclick="uploadInstaller()">Upload file cài đặt</button>
     <p id="instMsg" class="muted"></p>
   </div>
@@ -2239,14 +2271,18 @@ async function loadDownloads(){
       dlCard('Android — MangoClient APK','App Android, cài trực tiếp trên điện thoại.', d.android) +
       instCard(byKind('client'),'Client Windows','File cài đặt Setup .exe cho máy Windows (bản chuẩn và bản CustomHost).') +
       dlCard('Windows — Gói client (nâng cấp)','Gói .zip dùng để nâng cấp máy đã cài (không phải file cài đặt mới).', d.windows_package) +
-      instCard(byKind('server'),'Server','File cài đặt Server (.exe / .zip).') +
+      instCard(byKind('client-linux'),'Client Linux','File cài đặt Linux (.tar.gz / .sh).') +
+      dlCard('Linux — Gói client (nâng cấp)','Gói .zip Linux dùng để nâng cấp máy đã cài.', d.linux_package) +
+      instCard(byKind('client-macos'),'Client macOS','File cài đặt macOS (.zip / .tar.gz).') +
+      dlCard('macOS — Gói client (nâng cấp)','Gói .zip macOS dùng để nâng cấp máy đã cài.', d.macos_package) +
+      instCard(byKind('server'),'Server','File cài đặt Server (Windows .exe / .zip, Linux .tar.gz / install_server.sh).') +
       instCard(byKind('other'),'File khác','');
   }catch(e){ el.innerHTML='<p class="muted">Lỗi tải danh sách: '+esc(e.message)+'</p>'; }
 }
 async function uploadInstaller(){
   const file=document.getElementById('instFile').files[0];
   const msg=document.getElementById('instMsg');
-  if(!file){ msg.style.color='#fca5a5'; msg.textContent='Chọn file .exe / .zip / .apk trước.'; return; }
+  if(!file){ msg.style.color='#fca5a5'; msg.textContent='Chọn file .exe / .zip / .apk / .tar.gz / .sh / .deb trước.'; return; }
   const fd=new FormData();
   fd.append('kind',document.getElementById('instKind').value);
   fd.append('note',document.getElementById('instNote').value);

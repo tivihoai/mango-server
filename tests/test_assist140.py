@@ -246,7 +246,7 @@ class TestScopeProfiles(unittest.TestCase):
 
     def test_versions(self):
         from mangoserver import VERSION as server_version
-        self.assertEqual(server_version, "1.4.2")
+        self.assertEqual(server_version, "1.4.3")
         self.assertEqual(assist.ASSIST_VERSION, "2.3.3")
 
 

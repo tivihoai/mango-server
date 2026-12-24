@@ -204,3 +204,44 @@ class TestDashboardApproveProfile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestServerSideScopeEnforcement(unittest.TestCase):
+    """desired_scope duoc Server enforce tren machine_call (MCP +
+    dashboard), khong chi trong vao client tu ap dung scope."""
+
+    def test_restricted_machine_powershell_denied_by_server(self):
+        client, app = _client()
+        _rec, token = app.state.auth.create_agent_token(
+            "agent-test", ["*"], ["read", "control", "files", "admin"])
+        rec = app.state.registry.enroll(
+            name="may-restricted", version="0.14.2",
+            secret="secret-1", machine_id="mango_restricted1")
+        app.state.registry.set_status(
+            "mango_restricted1", "approved", scope_profile="restricted")
+
+        def mcp_call(tool):
+            r = client.post("/mcp", json={
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "machine_call", "arguments": {
+                    "machine_id": "mango_restricted1", "tool": tool,
+                    "args": {}}}},
+                headers={"Authorization": "Bearer " + token})
+            self.assertEqual(r.status_code, 200, r.text)
+            return r.json()["result"]
+
+        # Tool ngoai scope: bi chan ngay o Server (truoc ca kiem tra
+        # online), du client co bao cao tool do hay khong.
+        res = mcp_call("powershell")
+        self.assertTrue(res["isError"])
+        self.assertIn("TOOL_NOT_IN_SCOPE", res["content"][0]["text"])
+        # Tool trong scope: qua duoc cong scope (may offline nen loi
+        # tiep theo la MACHINE_OFFLINE, khong phai scope).
+        res = mcp_call("mango_status")
+        self.assertTrue(res["isError"])
+        self.assertIn("MACHINE_OFFLINE", res["content"][0]["text"])
+        # Duong dashboard cung enforce.
+        r = client.post("/api/machines/mango_restricted1/call",
+                        json={"tool": "powershell", "args": {}})
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("TOOL_NOT_IN_SCOPE", r.text)

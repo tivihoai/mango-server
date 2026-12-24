@@ -23,6 +23,7 @@ kết nối WS chưa xác thực (tối đa 100, chờ auth tối đa 5s).
 """
 import asyncio
 import json
+import os
 import re
 import time
 from contextlib import asynccontextmanager
@@ -102,6 +103,10 @@ def build_app(data_dir, version: str = VERSION,
     động Server. `host`/`port`/`data_dir` được lưu vào app.state để
     /api/config trả đúng (§1.4)."""
     data_dir = str(data_dir)
+    if os.name != "nt" and not os.path.isdir(data_dir):
+        # Thu muc data chua hash token/khoa ky: tao 0700 tren Linux.
+        # Thu muc da co thi khong tu doi quyen (installer dat 0700).
+        os.makedirs(data_dir, mode=0o700, exist_ok=True)
     registry_store = JsonStore(f"{data_dir}/registry.json", {"machines": {}})
     auth_store_raw = JsonStore(f"{data_dir}/auth.json", {
         "admin_password_sha256": "",
@@ -147,10 +152,20 @@ def build_app(data_dir, version: str = VERSION,
     # 1.3.0: OAuth 2.0 cho Gemini/MCP client chuẩn (client, code, token
     # lưu trong data/oauth.json riêng với auth.json).
     oauth_store_raw = JsonStore(f"{data_dir}/oauth.json", {
-        "settings": {"public_base_url": "https://mango.example.com"},
+        # Mac dinh giu nguyen ban live; cai moi tren Linux dat
+        # MANGO_PUBLIC_BASE_URL (oauth.json da co thi khong bi ghi de).
+        "settings": {"public_base_url": os.environ.get(
+            "MANGO_PUBLIC_BASE_URL", "https://mango.example.com")},
         "clients": [], "codes": [], "access_tokens": [], "refresh_tokens": [],
     })
     oauth = OAuthStore(oauth_store_raw)
+    # File data chua tung ton tai (cai moi): ghi mac dinh ngay luc khoi
+    # dong de snapshot/backup tren Server moi khong thieu registry.json
+    # (truoc day file chi xuat hien sau lan ghi dau tien).
+    for _store in (registry_store, auth_store_raw, packages_store,
+                   installers_store, oauth_store_raw):
+        if not _store.path.exists():
+            _store.save()
     # 1.3.0: rate-limit cho /oauth/token — 10 lần xác thực sai / 5 phút /
     # IP thì khóa 5 phút (chống đoán client_secret / code / refresh token).
     oauth_token_limiter = AuthFailLimiter(max_failures=10, window_seconds=300,
@@ -360,7 +375,8 @@ def build_app(data_dir, version: str = VERSION,
     app = Starlette(routes=[
         Route("/", redirect_root),
         Route("/health", health, methods=["GET"]),
-        Route("/mcp", mcp_handler, methods=["POST"]),
+        Route("/mcp", mcp_handler, methods=["GET", "POST", "DELETE", "OPTIONS"]),
+        Route("/", mcp_handler, methods=["POST", "OPTIONS"]),
         Route("/dashboard", dashboard_page, methods=["GET"]),
         Route("/api/login", dash["login"], methods=["POST"]),
         Route("/api/logout", dash["logout"], methods=["POST"]),

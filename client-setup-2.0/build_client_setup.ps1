@@ -310,7 +310,7 @@ if ($PreconfiguredHost) {
     }
     Write-Host "Preconfigured OK: exe dien san host (noi bo, khong dua len GitHub)."
 } else {
-    foreach ($bad in @("your-server.example.com", "mango.example.com", "__MANGO_PRECONFIGURED_HOST__")) {
+    foreach ($bad in @("your-server.example.com", "htpc.info", "__MANGO_PRECONFIGURED_HOST__")) {
         if ($exeAscii.Contains($bad) -or $exeUtf16.Contains($bad)) {
             throw "PUBLIC_GUARD FAIL: exe public con chua chuoi '$bad'. KHONG phat hanh exe nay."
         }

@@ -211,6 +211,18 @@ class Router:
                                   error_code="MACHINE_NOT_APPROVED")
                 return _tool_error("MACHINE_NOT_APPROVED",
                                    f"May {machine_id} chua duoc duyet (trang thai: {rec.get('status')})")
+            # 3b. Scope máy (desired_scope) phải được Server enforce,
+            # không chỉ trông vào client tự áp dụng: máy Restricted
+            # chưa kịp áp scope (hoặc client bị sửa) vẫn báo cáo đủ
+            # tool, nhưng tool ngoài scope không được rời Server.
+            desired = rec.get("desired_scope")
+            if desired is not None and tool not in desired:
+                self.audit.append("mcp.machine_call", actor=f"agent:{token_name}",
+                                  machine_id=machine_id, tool=tool, ok=False,
+                                  error_code="TOOL_NOT_IN_SCOPE")
+                return _tool_error(
+                    "TOOL_NOT_IN_SCOPE",
+                    f"Tool {tool} khong nam trong scope cua may")
             # 4. Máy có online không.
             if not self.hub.is_connected(machine_id) or not self.registry.is_online(rec):
                 self.audit.append("mcp.machine_call", actor=f"agent:{token_name}",
@@ -378,7 +390,8 @@ async def apply_upgrade_target(registry, hub, packages, machine_id,
     if pkg is not None:
         sent = await hub.send_upgrade_available(
             machine_id, pkg["version"], pkg.get("sha256", ""),
-            int(pkg.get("size", 0)), bool(pkg.get("requires_restart", False)))
+            int(pkg.get("size", 0)), bool(pkg.get("requires_restart", False)),
+            signature=pkg.get("signature", "") or "")
     return True, {"target_version": target, "sent": sent,
                   "platform": platform,
                   "package_platform": package_platform(pkg)}
@@ -453,10 +466,17 @@ def make_mcp_handler(auth_store, router, limiter, oauth_store=None):
         # 1.2.2: IP thật sau Cloudflare Tunnel (chỉ tin CF-Connecting-IP
         # khi peer là loopback — xem security.real_client_ip).
         client_ip = real_client_ip(request)
-        if limiter.is_blocked(client_ip):
-            return JSONResponse({"error": "too_many_requests",
-                                 "message": "Qua nhieu lan xac thuc sai, thu lai sau"},
-                                status_code=429)
+        if request.method == "OPTIONS":
+            return Response(status_code=204, headers={
+                "Allow": "POST, OPTIONS",
+                "Access-Control-Allow-Origin": "*",
+                "Access-Control-Allow-Methods": "POST, OPTIONS",
+                "Access-Control-Allow-Headers": (
+                    "Authorization, Content-Type, MCP-Protocol-Version, "
+                    "Mcp-Session-Id, Last-Event-ID"),
+                "Access-Control-Expose-Headers": (
+                    "WWW-Authenticate, Mcp-Session-Id"),
+            })
         auth = request.headers.get("authorization", "")
         token = ""
         if auth.lower().startswith("bearer "):
@@ -470,16 +490,35 @@ def make_mcp_handler(auth_store, router, limiter, oauth_store=None):
                 token_rec, client_rec = verified
                 agent = oauth_token_record(client_rec, token_rec)
         if agent is None:
-            limiter.record_failure(client_ip)
+            # Request không token là bước discovery OAuth của Claude/Gemini,
+            # không phải đoán token: không tính vào limiter (IP egress dùng
+            # chung của Anthropic/Google bị khóa oan). Token sai mới tính.
+            if token:
+                if limiter.is_blocked(client_ip):
+                    return JSONResponse(
+                        {"error": "too_many_requests",
+                         "message": "Qua nhieu lan xac thuc sai, thu lai sau"},
+                        status_code=429)
+                limiter.record_failure(client_ip)
             headers = {}
             if oauth_store is not None:
                 from .oauth import www_authenticate_header
                 headers["WWW-Authenticate"] = www_authenticate_header(
-                    oauth_store.get_public_base_url())
+                    oauth_store.get_public_base_url(),
+                    resource_path=request.url.path)
             return JSONResponse(
                 {"error": "unauthorized",
                  "message": "Use Authorization: Bearer <agent-token> or <oauth-access-token>"},
                 status_code=401, headers=headers)
+        limiter.record_success(client_ip)
+        if request.method != "POST":
+            # Streamable HTTP: GET mở SSE là tùy chọn; server này không
+            # phát server-initiated message nên trả 405 sau khi đã xác thực
+            # (request chưa xác thực ở trên đã nhận 401 + discovery).
+            return JSONResponse(
+                {"error": "method_not_allowed",
+                 "message": "MCP endpoint chi nhan POST"},
+                status_code=405, headers={"Allow": "POST, OPTIONS"})
         try:
             body = await request.json()
         except Exception:

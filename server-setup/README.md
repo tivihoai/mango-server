@@ -1,7 +1,7 @@
-# Mango Server 1.4.2 — Setup.exe
+# Mango Server 1.4.3 — Setup.exe
 
 File cai dat duy nhat cho may Windows moi: copy 1 file
-`MangoServer-Setup-1.4.2.exe` sang may do, nhap cong + thu muc data +
+`MangoServer-Setup-1.4.3.exe` sang may do, nhap cong + thu muc data +
 mat khau quan tri, bam **Cai dat**. Server tu chay lai sau khi may khoi
 dong (Scheduled Task `MangoServer`, SYSTEM, luc khoi dong) ma **khong
 can ai dang nhap** — khong dung shortcut Startup.
@@ -25,13 +25,13 @@ Mo PowerShell tai thu muc `server-setup` cua repo:
 powershell -ExecutionPolicy Bypass -File .\build_server_setup.ps1
 ```
 
-Ket qua: `MangoServer-Setup-1.4.2.exe` (+ SHA-256 in ra) va
-`MangoServer-1.4.2.zip` (goi server giu lai). Copy exe len Desktop máy client.
+Ket qua: `MangoServer-Setup-1.4.3.exe` (+ SHA-256 in ra) va
+`MangoServer-1.4.3.zip` (goi server giu lai). Copy exe len Desktop máy client.
 
-## Chế độ silent + debug (1.4.2)
+## Chế độ silent + debug (1.4.3)
 
 ```powershell
-MangoServer-Setup-1.4.2.exe /SILENT /PORT:8443 /DATADIR:C:\MangoMCPServer\data /ADMINPASSWORD:<mat-khau>
+MangoServer-Setup-1.4.3.exe /SILENT /PORT:8443 /DATADIR:C:\MangoMCPServer\data /ADMINPASSWORD:<mat-khau>
 ```
 
 Thiếu `/ADMINPASSWORD` thì sinh mật khẩu ngẫu nhiên và ghi vào
@@ -62,7 +62,7 @@ file creds (chứa token Agent nếu có) chỉ ghi khi mã thoát = 0.
 
 ## Cai tren may moi (quan tri vien / nguoi cai)
 
-1. Copy `MangoServer-Setup-1.4.2.exe` sang may moi, nhap dup (bam Yes
+1. Copy `MangoServer-Setup-1.4.3.exe` sang may moi, nhap dup (bam Yes
    neu hoi quyen Admin).
 2. Nhap **Cong** (mac dinh 8443), **Thu muc data** (mac dinh
    `C:\MangoMCPServer\data`), **Mat khau quan tri** (2 lan; de trong

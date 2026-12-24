@@ -67,8 +67,10 @@ MAX_STATE_LENGTH = 16384
 
 GOOGLE_OAUTH_REDIRECT_HOST = "oauth-redirect.googleusercontent.com"
 VERTEX_OAUTH_REDIRECT = "https://vertexaisearch.cloud.google.com/oauth-redirect"
+CLAUDE_OAUTH_REDIRECT = "https://claude.ai/api/mcp/auth_callback"
 
 TOOL_GROUP_SCOPES = ("read", "control", "files", "admin")
+OAUTH_SCOPES = TOOL_GROUP_SCOPES + ("offline_access",)
 
 
 def _now() -> int:
@@ -101,8 +103,21 @@ def normalize_scopes(raw):
     return sorted(out, key=lambda name: order[name])
 
 
+def normalize_oauth_scopes(raw):
+    """Scope OAuth gồm nhóm tool + offline_access (Claude xin refresh
+    token bằng scope này; nó không phải nhóm tool)."""
+    groups = normalize_scopes(raw)
+    if isinstance(raw, str):
+        parts = re.split(r"[\s,]+", raw.strip().lower())
+    elif isinstance(raw, (list, tuple)):
+        parts = [str(x).strip().lower() for x in raw]
+    else:
+        parts = []
+    return groups + (["offline_access"] if "offline_access" in parts else [])
+
+
 def scopes_to_str(scopes) -> str:
-    return " ".join(normalize_scopes(scopes))
+    return " ".join(normalize_oauth_scopes(scopes))
 
 
 # ----- Redirect URI -----
@@ -140,6 +155,8 @@ def is_allowed_redirect_uri(uri: str, registered) -> bool:
         return False
     if uri in (registered or []):
         return True
+    if uri == CLAUDE_OAUTH_REDIRECT:
+        return True
     if _is_google_redirect_uri(uri):
         return True
     try:
@@ -171,7 +188,8 @@ def validate_redirect_uris(uris):
             return False, f"redirect_uri khong hop le: {uri}"
         if parsed.fragment:
             return False, f"redirect_uri khong duoc co fragment: {uri}"
-        if _is_google_redirect_uri(uri) or _is_loopback_uri(parsed):
+        if uri == CLAUDE_OAUTH_REDIRECT or _is_google_redirect_uri(uri) \
+                or _is_loopback_uri(parsed):
             continue
         if parsed.scheme != "https" or not parsed.hostname:
             return False, (f"redirect_uri phai la https (hoac loopback): {uri}")
@@ -210,11 +228,13 @@ def _normalize_resource(resource: str, base_url: str) -> str:
 
 
 def www_authenticate_header(base_url: str, error: str = "invalid_token",
-                           description: str = "") -> str:
+                           description: str = "",
+                           resource_path: str = "/mcp") -> str:
     """Header WWW-Authenticate theo RFC 9728 §5.1: trỏ MCP client tới
     metadata của protected resource để tự discovery authorization server."""
-    meta = base_url.rstrip("/") + "/.well-known/oauth-protected-resource/mcp"
-    value = f'Bearer resource_metadata="{meta}", error="{error}"'
+    meta = base_url.rstrip("/") + "/.well-known/oauth-protected-resource" + ("/mcp" if resource_path == "/mcp" else "")
+    value = (f'Bearer resource_metadata="{meta}", error="{error}", '
+             'scope="read control files admin offline_access"')
     if description:
         safe = re.sub(r'["\r\n]', "", description)[:120]
         value += f', error_description="{safe}"'
@@ -518,7 +538,7 @@ class OAuthStore:
             "redirect_uri": redirect_uri,
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",
-            "scope": normalize_scopes(scope),
+            "scope": normalize_oauth_scopes(scope),
             "resource": resource or "",
             "machines": list(machines or []),
             "tool_groups": normalize_scopes(tool_groups) or ["read"],
@@ -565,7 +585,7 @@ class OAuthStore:
         now = _now()
         access = "mango_at_" + new_token(32)
         refresh = "mango_rt_" + new_token(32)
-        scope = normalize_scopes(scope) or ["read"]
+        scope = normalize_oauth_scopes(scope) or ["read"]
         groups = normalize_scopes(tool_groups) or ["read"]
         self.store.data.setdefault("access_tokens", []).append({
             "token_sha256": sha256(access),
@@ -636,7 +656,7 @@ class OAuthStore:
             # Xoay: vô hiệu refresh token cũ rồi cấp cặp mới.
             rec["revoked"] = True
             rec["replaced_by"] = "rotated"
-            new_scope = normalize_scopes(scope) if scope else list(rec.get("scope") or [])
+            new_scope = normalize_oauth_scopes(scope) if scope else list(rec.get("scope") or [])
             if scope and not new_scope:
                 return None
             if scope:
@@ -713,10 +733,13 @@ async def protected_resource_metadata(request):
     cầu client tự discovery authorization server từ đây)."""
     oauth = request.app.state.oauth
     base = oauth.get_public_base_url()
+    # Claude so resource khớp đúng URL người dùng nhập: bản metadata
+    # gốc phục vụ URL domain-only, bản /mcp phục vụ URL chuẩn /mcp.
+    resource = oauth.mcp_url() if request.url.path.endswith("/mcp") else base
     return JSONResponse({
-        "resource": oauth.mcp_url(),
+        "resource": resource,
         "authorization_servers": [base],
-        "scopes_supported": list(TOOL_GROUP_SCOPES),
+        "scopes_supported": list(OAUTH_SCOPES),
         "bearer_methods_supported": ["header"],
         "resource_documentation": base + "/dashboard",
     })
@@ -733,13 +756,16 @@ async def authorization_server_metadata(request):
         "registration_endpoint": base + "/oauth/register",
         "revocation_endpoint": base + "/oauth/revoke",
         "response_types_supported": ["code"],
+        "response_modes_supported": ["query"],
+        "authorization_response_iss_parameter_supported": True,
+        "service_documentation": base + "/dashboard",
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": [
             "client_secret_post", "client_secret_basic", "none"],
         "revocation_endpoint_auth_methods_supported": [
             "client_secret_post", "client_secret_basic", "none"],
-        "scopes_supported": list(TOOL_GROUP_SCOPES),
+        "scopes_supported": list(OAUTH_SCOPES),
     })
 
 
@@ -765,10 +791,15 @@ async def oauth_register(request):
         return _oauth_error("invalid_redirect_uri",
                             "Can it nhat 1 redirect_uri", 400)
     grant_types = body.get("grant_types") or ["authorization_code", "refresh_token"]
+    response_types = body.get("response_types") or ["code"]
+    if not isinstance(response_types, list) or \
+            not set(str(x) for x in response_types) <= {"code"}:
+        return _oauth_error("invalid_client_metadata",
+                            "response_types chi ho tro code", 400)
     auth_method = str(body.get("token_endpoint_auth_method") or "none")
     try:
         rec = st.oauth.create_dynamic_client(
-            str(body.get("client_name") or "gemini"),
+            str(body.get("client_name") or "mcp-client"),
             [str(u) for u in redirect_uris],
             grant_types=[str(g) for g in grant_types],
             auth_method=auth_method)
@@ -782,6 +813,8 @@ async def oauth_register(request):
         "client_secret_expires_at": 0,
         "redirect_uris": rec["redirect_uris"],
         "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "scope": scopes_to_str(body.get("scope") or OAUTH_SCOPES),
         "token_endpoint_auth_method": "none",
         "client_name": rec["name"],
     }, status_code=201)
@@ -871,7 +904,7 @@ def _redirect_interstitial(url: str):
 
 
 def _error_redirect(redirect_uri, code, desc, state="",
-                    interstitial=False):
+                    interstitial=False, issuer=""):
     """Redirect loi OAuth ve client, kem state (neu client co gui).
 
     RFC 6749 4.1.2.1: neu authorize request co state, error response
@@ -881,6 +914,8 @@ def _error_redirect(redirect_uri, code, desc, state="",
     khong bi CSP form-action chan nhu redirect thanh cong.
     """
     params = {"error": code, "error_description": desc}
+    if issuer:
+        params["iss"] = issuer
     if state:
         params["state"] = state
     url = _redirect_url(redirect_uri, params)
@@ -913,15 +948,19 @@ def _check_authorize_params(request, params):
     if method != "S256" or not 43 <= len(challenge) <= 128:
         return None, (redirect_uri, "invalid_request",
                       "Bat buoc PKCE S256 (code_challenge_method=S256)")
-    scope = normalize_scopes(params.get("scope", ""))
+    scope = normalize_oauth_scopes(params.get("scope", ""))
     if params.get("scope") and not scope:
         return None, (redirect_uri, "invalid_scope",
-                      "Scope khong hop le (chi nhan read, control, files, admin)")
+                      "Scope khong hop le (chi nhan read, control, files, admin, offline_access)")
     resource = str(params.get("resource", "") or "")
     if resource:
-        want = _normalize_resource(oauth.mcp_url(), oauth.get_public_base_url())
+        allowed = {
+            _normalize_resource(oauth.mcp_url(), oauth.get_public_base_url()),
+            _normalize_resource(oauth.get_public_base_url(),
+                                oauth.get_public_base_url()),
+        }
         got = _normalize_resource(resource, oauth.get_public_base_url())
-        if not got or got != want:
+        if not got or got not in allowed:
             return None, (redirect_uri, "invalid_target",
                           "resource phai la URL MCP cua server nay")
     state = str(params.get("state", "") or "")
@@ -957,10 +996,12 @@ def _authorize_html(request, client, params, scope, resource, state,
             f"<body style=\"{style}\">")
     if error:
         head += f"<p style=\"color:#fca5a5\">{esc(error)}</p>"
-    head += (f"<h1>Cho phép Gemini truy cập Mango Server?</h1>"
+    redirect_host = urlparse(str(params.get("redirect_uri", ""))).hostname or ""
+    head += (f"<h1>Cho phép ứng dụng truy cập Mango Server?</h1>"
              f"<p>Ứng dụng <b>{esc(client.get('name') or '')}</b> "
              f"(client_id <code>{esc(client.get('client_id') or '')}</code>) "
-             "muốn truy cập các máy của bạn qua MCP.</p>")
+             "muốn truy cập các máy của bạn qua MCP.</p>"
+             f"<p>Sau khi xác nhận sẽ chuyển về <b>{esc(redirect_host)}</b>.</p>")
     if not logged_in:
         return head + (
             "<h2>Đăng nhập quản trị</h2>"
@@ -1011,9 +1052,19 @@ async def oauth_authorize_get(request):
     if err is not None:
         if isinstance(err, tuple):
             redirect_uri, code, desc = err
+            request.app.state.audit.append(
+                "oauth.authorize_rejected", ok=False, error=code,
+                client_id=str(params.get("client_id", ""))[:80],
+                redirect_host=urlparse(redirect_uri).hostname or "")
             return _error_redirect(
                 redirect_uri, code, desc,
-                state=str(params.get("state", "") or ""))
+                state=str(params.get("state", "") or ""),
+                issuer=request.app.state.oauth.get_public_base_url())
+        request.app.state.audit.append(
+            "oauth.authorize_rejected", ok=False,
+            error="invalid_client_or_redirect",
+            client_id=str(params.get("client_id", ""))[:80],
+            redirect_host=urlparse(str(params.get("redirect_uri", ""))).hostname or "")
         return err
     client, scope, resource, state = checked
     return _authorize_response(request, client, params, scope, resource,
@@ -1040,17 +1091,28 @@ async def oauth_authorize_post(request):
     if err is not None:
         if isinstance(err, tuple):
             redirect_uri, code, desc = err
+            st.audit.append(
+                "oauth.authorize_rejected", ok=False, error=code,
+                client_id=str(params.get("client_id", ""))[:80],
+                redirect_host=urlparse(redirect_uri).hostname or "")
             return _error_redirect(
                 redirect_uri, code, desc,
                 state=str(params.get("state", "") or ""),
-                interstitial=True)
+                interstitial=True,
+                issuer=st.oauth.get_public_base_url())
+        st.audit.append(
+            "oauth.authorize_rejected", ok=False,
+            error="invalid_client_or_redirect",
+            client_id=str(params.get("client_id", ""))[:80],
+            redirect_host=urlparse(str(params.get("redirect_uri", ""))).hostname or "")
         return err
     client, scope, resource, state = checked
     redirect_uri = str(params.get("redirect_uri", ""))
 
     def _redirect_error(code, desc):
         return _error_redirect(redirect_uri, code, desc, state=state,
-                               interstitial=True)
+                               interstitial=True,
+                               issuer=st.oauth.get_public_base_url())
 
     if action == "login":
         limiter = getattr(st, "login_limiter", None)
@@ -1116,6 +1178,8 @@ async def oauth_authorize_post(request):
         if not groups:
             groups = ["read"]
     granted_scope = [g for g in (scope or groups) if g in groups]
+    if "offline_access" in scope:
+        granted_scope.append("offline_access")
     if not granted_scope:
         return _redirect_error("invalid_scope",
                                "Scope yeu cau khong nam trong quyen duoc cap")
@@ -1125,7 +1189,8 @@ async def oauth_authorize_post(request):
         machines, groups)
     st.audit.append("oauth.authorize", actor="oauth:" + client["client_id"],
                     machines=machines, scope=granted_scope, ok=True)
-    success_params = {"code": code}
+    success_params = {"code": code,
+                      "iss": st.oauth.get_public_base_url()}
     if state:
         success_params["state"] = state
     return _redirect_interstitial(
@@ -1175,9 +1240,14 @@ async def oauth_token(request):
     grant_type = str(form.get("grant_type", "") or "")
     resource = str(form.get("resource", "") or "")
     if resource:
-        want = _normalize_resource(st.oauth.mcp_url(), st.oauth.get_public_base_url())
+        allowed = {
+            _normalize_resource(st.oauth.mcp_url(),
+                                st.oauth.get_public_base_url()),
+            _normalize_resource(st.oauth.get_public_base_url(),
+                                st.oauth.get_public_base_url()),
+        }
         got = _normalize_resource(resource, st.oauth.get_public_base_url())
-        if not got or got != want:
+        if not got or got not in allowed:
             return _fail("invalid_target", "resource phai la URL MCP cua server nay")
 
     if grant_type == "authorization_code":
@@ -1189,7 +1259,10 @@ async def oauth_token(request):
         rec = st.oauth.consume_code(code, client["client_id"], redirect_uri, verifier)
         if rec is None:
             return _fail("invalid_grant", "code khong hop le, het han, da dung hoac PKCE sai")
-        if resource and rec.get("resource") and resource != rec.get("resource"):
+        if resource and rec.get("resource") and \
+                _normalize_resource(resource, st.oauth.get_public_base_url()) != \
+                _normalize_resource(rec.get("resource"),
+                                    st.oauth.get_public_base_url()):
             return _fail("invalid_target", "resource khong khop voi luc authorize")
         access, refresh, expires_in = st.oauth.create_token_pair(
             client["client_id"], rec.get("scope"), rec.get("machines"),
@@ -1205,7 +1278,7 @@ async def oauth_token(request):
         refresh_token = str(form.get("refresh_token", "") or "")
         if not refresh_token:
             return _fail("invalid_request", "Thieu refresh_token")
-        scope = normalize_scopes(form.get("scope", "")) \
+        scope = normalize_oauth_scopes(form.get("scope", "")) \
             if form.get("scope") else None
         pair = st.oauth.refresh_tokens(refresh_token, client["client_id"], scope)
         if pair is None:

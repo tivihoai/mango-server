@@ -353,8 +353,10 @@ class _FakeHub:
         self.sent = []
 
     async def send_upgrade_available(self, machine_id, version, sha256,
-                                     size, requires_restart):
+                                     size, requires_restart, signature=""):
         self.sent.append((machine_id, version))
+        self.signatures = getattr(self, "signatures", [])
+        self.signatures.append(signature)
         return True
 
 
@@ -376,7 +378,7 @@ def _guard_fixture():
         packages.add({"version": version, "filename": filename,
                       "sha256": "abc", "size": 10,
                       "requires_restart": False, "created_at": 1,
-                      "note": ""})
+                      "note": "", "signature": "sig-" + version})
     return registry, packages, _FakeHub()
 
 
@@ -424,6 +426,11 @@ class TestPlatformGuardApply(unittest.TestCase):
         self.assertEqual(hub.sent, [("mango_win", "2.3.0"),
                                     ("mango_mac", "2.3.0-macos"),
                                     ("mango_linux", "2.4.0-linux")])
+        # upgrade_available phai kem chu ky Ed25519 cua goi (nhu
+        # heartbeat ack), khong de rong cho goi da ky.
+        self.assertEqual(hub.signatures,
+                         ["sig-2.3.0", "sig-2.3.0-macos",
+                          "sig-2.4.0-linux"])
 
     def test_explicit_mismatch_rejected_no_target(self):
         registry, packages, hub = _guard_fixture()

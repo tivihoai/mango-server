@@ -64,6 +64,11 @@ def backup_data_file(path, backup_dir=None):
         stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
         dest = dest_dir / f"{src.name}.{stamp}"
         shutil.copyfile(src, dest)
+        if os.name != "nt":
+            try:
+                os.chmod(dest, 0o600)  # backup chua hash token/mat khau
+            except OSError:
+                pass
         prune_backups(dest_dir, src.name)
         return dest
     except Exception as exc:  # noqa: BLE001 - backup không được làm hỏng save()
@@ -162,10 +167,22 @@ class JsonStore:
                     self._last_backup_at = now
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-            tmp.write_text(
-                json.dumps(self.data, ensure_ascii=False, indent=1),
-                encoding="utf-8",
-            )
+            text = json.dumps(self.data, ensure_ascii=False, indent=1)
+            if os.name != "nt":
+                # auth/oauth/registry chua hash bi mat: file 0600 ngay
+                # tu luc tao tmp (khong co cua so 0644 theo umask).
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+                             0o600)
+                try:
+                    os.write(fd, text.encode("utf-8"))
+                finally:
+                    os.close(fd)
+                try:
+                    os.chmod(tmp, 0o600)
+                except OSError:
+                    pass
+            else:
+                tmp.write_text(text, encoding="utf-8")
             os.replace(tmp, self.path)
 
     def get(self, key, default=None):
@@ -188,8 +205,18 @@ class AuditLog:
         try:
             with self._lock:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
-                with self.path.open("a", encoding="utf-8") as f:
-                    f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                if os.name != "nt":
+                    fd = os.open(self.path,
+                                 os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+                                 0o600)
+                    try:
+                        os.write(fd, (json.dumps(entry, ensure_ascii=False)
+                                      + "\n").encode("utf-8"))
+                    finally:
+                        os.close(fd)
+                else:
+                    with self.path.open("a", encoding="utf-8") as f:
+                        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
         except Exception:
             pass  # Audit không bao giờ được làm hỏng thao tác chính
 

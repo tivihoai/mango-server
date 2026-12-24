@@ -309,7 +309,7 @@ lại kiểm tra Server trước khi dùng.
 | `TOOL_GROUP_DENIED` | Token thiếu nhóm tool đó, hoặc máy con chặn tool đó trong `server_allowed_tools`. |
 | `UNKNOWN_TOOL` | Gọi tên tool MCP không có (chỉ có 4 tool ở mục 4). |
 
-## 8. OAuth 2.0 — Gemini / MCP client chuẩn (từ 1.3.0)
+## 8. OAuth 2.0 — Gemini / Claude / MCP client chuẩn (từ 1.3.0)
 
 Gemini (cả bản Enterprise lẫn app consumer) **từ chối bearer token tĩnh**
 khi add MCP server và bắt buộc OAuth 2.0 với client ID + client secret.
@@ -334,15 +334,15 @@ header `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protec
 
 ### 8.2 Cách 1 — Tạo OAuth client tay (khuyên dùng cho Gemini)
 
-1. Mở dashboard → tab **OAuth (Gemini)** → tạo OAuth client mới:
+1. Mở dashboard → tab **OAuth (Gemini/Claude)** → tạo OAuth client mới:
    - **Tên:** `Gemini`.
    - **Máy được chạm:** `["*"]` hoặc chỉ máy cần dùng.
    - **Nhóm tool:** `read` / `control` / `files` / `admin` (giống token Agent).
    - **Redirect URI:** để trống cũng được — redirect của Gemini
      (`https://vertexaisearch.cloud.google.com/oauth-redirect` và
-     `https://oauth-redirect.googleusercontent.com/r/...`) đã được chấp
-     nhận sẵn. Muốn khóa chặt hơn thì nhập đúng redirect URI của tài
-     khoản Gemini của bạn.
+     `https://oauth-redirect.googleusercontent.com/r/...`) và Claude
+     (`https://claude.ai/api/mcp/auth_callback`) đã được chấp nhận sẵn
+     (từ Server 1.4.3). Muốn khóa chặt hơn thì nhập đúng redirect URI.
 2. **Client secret hiện 1 lần duy nhất** lúc tạo — lưu lại ngay (server
    chỉ lưu hash scrypt, không lấy lại được).
 3. Trong Gemini → Add MCP server, điền:
@@ -352,7 +352,10 @@ header `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protec
    - **Token URL:** `https://your-server.example.com/oauth/token`
    - **Client ID / Client Secret:** vừa tạo ở trên.
    - **Scopes:** `read` (hoặc nhóm tool đã gắn cho client).
-4. Gemini mở trang đăng nhập của Server — đăng nhập bằng **mật khẩu quản
+4. Với **Claude custom connector**: URL `https://your-server.example.com/mcp`,
+   điền OAuth Client ID/Secret vừa tạo (hoặc để trống để Claude tự đăng ký
+   động), bấm **Connect**.
+5. Gemini/Claude mở trang đăng nhập của Server — đăng nhập bằng **mật khẩu quản
    trị dashboard**, bấm **Cho phép** trên trang xác nhận quyền. Xong:
    Gemini đổi code lấy access token (hết hạn 1 giờ, tự refresh).
 
